@@ -199,11 +199,14 @@ fn consume_special_text(
 ) {
     let text_start = *cursor;
 
-    while *cursor < characters.len()
-        && tag_name != "plaintext"
-        && !is_appropriate_special_end_tag(characters, *cursor, tag_name)
-    {
-        *cursor += 1;
+    if tag_name == "plaintext" {
+        *cursor = characters.len();
+    } else {
+        while *cursor < characters.len()
+            && !is_appropriate_special_end_tag(characters, *cursor, tag_name)
+        {
+            *cursor += 1;
+        }
     }
 
     if text_start < *cursor {
