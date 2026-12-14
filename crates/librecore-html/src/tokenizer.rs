@@ -234,7 +234,7 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
         .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '>' | '/'))
 }
 
-truefn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
+fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 4;
 
     // The comment-start states have two abrupt-empty-comment exits.
