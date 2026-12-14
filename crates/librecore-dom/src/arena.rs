@@ -368,6 +368,74 @@ impl DomTree {
         Ok(&self.node(id)?.children)
     }
 
+    /// Returns whether the node is the same as or a descendant of the supplied ancestor.
+    ///
+    /// Detached subtrees are supported. A corrupt parent cycle is reported as an invariant error.
+    pub fn contains(&self, ancestor: NodeId, node: NodeId) -> Result<bool, DomError> {
+        self.node(ancestor)?;
+        let mut visited = HashSet::new();
+        let mut current = Some(node);
+
+        while let Some(id) = current {
+            if id == ancestor {
+                return Ok(true);
+            }
+            if !visited.insert(id) {
+                return Err(DomError::InvariantViolation);
+            }
+            current = self.parent(id)?;
+        }
+
+        Ok(false)
+    }
+
+    /// Returns whether a node is connected to this tree's Document node.
+    ///
+    /// The Document node is considered connected to itself. Nodes in detached subtrees return
+    /// false even when they have parent/child relationships within that detached subtree.
+    pub fn is_connected(&self, id: NodeId) -> Result<bool, DomError> {
+        let mut visited = HashSet::new();
+        let mut current = Some(id);
+
+        while let Some(candidate) = current {
+            if candidate == self.document {
+                return Ok(true);
+            }
+            if !visited.insert(candidate) {
+                return Err(DomError::InvariantViolation);
+            }
+            current = self.parent(candidate)?;
+        }
+
+        Ok(false)
+    }
+
+    /// Returns the previous sibling in the parent's child list, if one exists.
+    pub fn previous_sibling(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        let Some(parent) = self.parent(id)? else {
+            return Ok(None);
+        };
+        let siblings = self.children(parent)?;
+        let index = siblings
+            .iter()
+            .position(|candidate| *candidate == id)
+            .ok_or(DomError::NotAChild)?;
+        Ok(index.checked_sub(1).map(|previous| siblings[previous]))
+    }
+
+    /// Returns the next sibling in the parent's child list, if one exists.
+    pub fn next_sibling(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        let Some(parent) = self.parent(id)? else {
+            return Ok(None);
+        };
+        let siblings = self.children(parent)?;
+        let index = siblings
+            .iter()
+            .position(|candidate| *candidate == id)
+            .ok_or(DomError::NotAChild)?;
+        Ok(siblings.get(index + 1).copied())
+    }
+
     /// Appends a child, moving it from its previous parent when necessary.
     pub fn append_child(&mut self, parent: NodeId, child: NodeId) -> Result<(), DomError> {
         let index = self.children(parent)?.len();
@@ -1024,6 +1092,75 @@ mod tests {
             tree.validate_invariants(),
             Err(DomError::InvariantViolation)
         );
+    }
+
+    #[test]
+    fn contains_and_is_connected_follow_document_and_detached_subtrees() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let root = tree
+            .create_element("main", vec![])
+            .expect("root is allocated");
+        let child = tree
+            .create_element("section", vec![])
+            .expect("child is allocated");
+        let grandchild = tree
+            .create_text("text")
+            .expect("grandchild is allocated");
+        let detached_root = tree
+            .create_element("detached", vec![])
+            .expect("detached root is allocated");
+        let detached_child = tree
+            .create_comment("detached child")
+            .expect("detached child is allocated");
+
+        tree.append_child(document, root).expect("root is attached");
+        tree.append_child(root, child).expect("child is attached");
+        tree.append_child(child, grandchild)
+            .expect("grandchild is attached");
+        tree.append_child(detached_root, detached_child)
+            .expect("detached child is attached");
+
+        assert_eq!(tree.contains(root, root), Ok(true));
+        assert_eq!(tree.contains(root, grandchild), Ok(true));
+        assert_eq!(tree.contains(child, root), Ok(false));
+        assert_eq!(tree.contains(root, detached_child), Ok(false));
+
+        assert_eq!(tree.is_connected(document), Ok(true));
+        assert_eq!(tree.is_connected(root), Ok(true));
+        assert_eq!(tree.is_connected(grandchild), Ok(true));
+        assert_eq!(tree.is_connected(detached_root), Ok(false));
+        assert_eq!(tree.is_connected(detached_child), Ok(false));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn sibling_navigation_respects_tree_order_and_detached_roots() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let first = tree.create_text("first").expect("first is allocated");
+        let second = tree.create_text("second").expect("second is allocated");
+        let third = tree.create_text("third").expect("third is allocated");
+        let detached = tree
+            .create_element("detached", vec![])
+            .expect("detached node is allocated");
+
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        for child in [first, second, third] {
+            tree.append_child(parent, child).expect("child is attached");
+        }
+
+        assert_eq!(tree.previous_sibling(first), Ok(None));
+        assert_eq!(tree.next_sibling(first), Ok(Some(second)));
+        assert_eq!(tree.previous_sibling(second), Ok(Some(first)));
+        assert_eq!(tree.next_sibling(second), Ok(Some(third)));
+        assert_eq!(tree.previous_sibling(third), Ok(Some(second)));
+        assert_eq!(tree.next_sibling(third), Ok(None));
+        assert_eq!(tree.previous_sibling(detached), Ok(None));
+        assert_eq!(tree.next_sibling(detached), Ok(None));
     }
 
     #[test]

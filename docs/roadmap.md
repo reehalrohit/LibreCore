@@ -23,6 +23,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
+- [x] Descendant checks, document connectivity checks and previous/next sibling traversal.
 - [x] Element attribute lookup, insertion, update and removal in both the owned and arena-backed trees.
 - [x] Read-only element metadata, Text/Comment character-data access and mutation, subtree text normalization, and basic `text_content()` access.
 - [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
