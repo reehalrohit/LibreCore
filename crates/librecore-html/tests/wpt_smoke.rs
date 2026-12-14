@@ -222,7 +222,10 @@ fn wpt_fixture_script_and_title_remain_in_head_after_unrelated_end_tag() {
         Ok(Some("<div>".to_owned()))
     );
     assert_eq!(tree.local_name(head_children[1]), Ok("title"));
-    assert_eq!(tree.text_content(head_children[1]), Ok(Some("<p>".to_owned())));
+    assert_eq!(
+        tree.text_content(head_children[1]),
+        Ok(Some("<p>".to_owned()))
+    );
 
     let body_children = tree.children(body).expect("body element is valid");
     assert_eq!(body_children.len(), 2);
