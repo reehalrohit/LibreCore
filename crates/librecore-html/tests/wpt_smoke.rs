@@ -4,7 +4,7 @@
 //! Inputs are selected from the tree-construction fixture at:
 //! https://github.com/web-platform-tests/wpt/blob/8adb609c3585f9bc439c437d771f60ba8ed5cde7/html/syntax/parsing/resources/tests1.dat
 //!
-//! This checks tokenizer output and selected DOM relationships for five inputs from that
+//! This checks tokenizer output and selected DOM relationships for eight inputs from that
 //! fixture. It is a small smoke subset, not a complete html5lib/WPT fixture runner.
 
 use librecore_dom::NodeKind;
@@ -258,4 +258,23 @@ fn wpt_fixture_implicit_table_sections_build_nested_cells() {
     assert_eq!(tree.local_name(row_children[0]), Ok("td"));
     let cell_children = tree.children(row_children[0]).expect("td is valid");
     assert_eq!(tree.local_name(cell_children[0]), Ok("i"));
+}
+
+#[test]
+fn wpt_fixture_paragraph_end_tag_after_hr_reconstructs_a_paragraph() {
+    let tree = parse_to_dom_tree("<p><hr></p>").expect("WPT paragraph recovery fixture parses");
+    tree.validate_invariants()
+        .expect("reconstructed paragraph preserves DOM invariants");
+
+    let html = tree
+        .children(tree.document_node())
+        .expect("Document is valid")[0];
+    let body = tree.children(html).expect("html is valid")[1];
+    let children = tree.children(body).expect("body is valid");
+    assert_eq!(children.len(), 3);
+    assert_eq!(tree.local_name(children[0]), Ok("p"));
+    assert_eq!(tree.local_name(children[1]), Ok("hr"));
+    assert_eq!(tree.local_name(children[2]), Ok("p"));
+    assert!(tree.children(children[0]).expect("first p is valid").is_empty());
+    assert!(tree.children(children[2]).expect("second p is valid").is_empty());
 }
