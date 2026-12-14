@@ -328,7 +328,10 @@ mod tests {
     fn element_metadata_can_be_read_without_matching_node_internals() {
         let element = Node::element(
             "section",
-            vec![Attribute::new("id", "content"), Attribute::new("role", "main")],
+            vec![
+                Attribute::new("id", "content"),
+                Attribute::new("role", "main"),
+            ],
         );
 
         assert_eq!(element.local_name(), Ok("section"));
