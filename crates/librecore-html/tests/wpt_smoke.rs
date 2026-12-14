@@ -200,3 +200,30 @@ fn wpt_fixture_parser_output_has_exactly_one_document_element() {
     tree.validate_invariants()
         .expect("parser output maintains DOM invariants");
 }
+
+#[test]
+fn wpt_fixture_script_and_title_remain_in_head_after_unrelated_end_tag() {
+    let input = "<script><div></script></div><title><p></title><p><p>";
+    let tree = parse_to_dom_tree(input).expect("WPT fixture input parses");
+    tree.validate_invariants()
+        .expect("parser output maintains DOM invariants");
+
+    let html = tree
+        .children(tree.document_node())
+        .expect("Document is valid")[0];
+    let html_children = tree.children(html).expect("html element is valid");
+    let head = html_children[0];
+    let body = html_children[1];
+    let head_children = tree.children(head).expect("head element is valid");
+    assert_eq!(head_children.len(), 2);
+    assert_eq!(tree.local_name(head_children[0]), Ok("script"));
+    assert_eq!(tree.text_content(head_children[0]), Ok(Some("<div>".to_owned())));
+    assert_eq!(tree.local_name(head_children[1]), Ok("title"));
+    assert_eq!(tree.text_content(head_children[1]), Ok(Some("<p>".to_owned())));
+
+    let body_children = tree.children(body).expect("body element is valid");
+    assert_eq!(body_children.len(), 2);
+    assert_eq!(tree.local_name(body_children[0]), Ok("p"));
+    assert_eq!(tree.local_name(body_children[1]), Ok("p"));
+}
+
