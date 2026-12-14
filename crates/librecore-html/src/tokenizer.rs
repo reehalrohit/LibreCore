@@ -237,7 +237,12 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
 
 /// Parses malformed declarations and processing-instruction-like input as a bogus comment.
 fn parse_bogus_comment(characters: &[char], cursor: &mut usize) -> Token {
-    *cursor += 2;
+    // For processing-instruction-like input, retain the question mark as comment data.
+    *cursor += if characters.get(*cursor + 1) == Some(&'?') {
+        1
+    } else {
+        2
+    };
     let start = *cursor;
     while *cursor < characters.len() && characters[*cursor] != '>' {
         *cursor += 1;
