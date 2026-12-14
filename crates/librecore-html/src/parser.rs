@@ -39,19 +39,26 @@ pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
 
 /// The deliberately supported tree-construction insertion modes.
 ///
-/// These first modes establish the implied html/head/body structure. Table, select, template,
-/// frameset, foreign-content and adoption-agency modes remain separate future work.
+/// The table modes cover basic table sections, rows, cells, captions, column groups and foster
+/// parenting. Select, template, frameset, foreign-content and adoption-agency modes remain future
+/// work.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum InsertionMode {
     BeforeHead,
     InHead,
     AfterHead,
     InBody,
+    InTable,
+    InTableBody,
+    InRow,
+    InCell,
+    InCaption,
+    InColumnGroup,
 }
 
 /// Builds an arena-backed DOM tree using a small, explicit insertion-mode state machine.
 ///
-/// The implementation currently covers BeforeHead, InHead, AfterHead and a partial InBody mode.
+/// The implementation covers the document/head/body modes and a bounded set of table modes.
 /// It is standards-oriented scaffolding, not a complete WHATWG tree builder.
 pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut tree = DomTree::new();
@@ -74,7 +81,251 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         let token = &tokens[index];
         let mut reprocess = false;
 
-        match mode {
+            InsertionMode::InTable => match token {
+                Token::Text { data } if data.chars().all(is_html_whitespace) => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Text { data } => {
+                    append_fostered_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::StartTag { name, attributes, .. } if name == "caption" => {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InCaption;
+                }
+                Token::StartTag { name, attributes, .. } if name == "colgroup" => {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InColumnGroup;
+                }
+                Token::StartTag { name, attributes, .. }
+                    if matches!(name.as_str(), "tbody" | "thead" | "tfoot") =>
+                {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InTableBody;
+                }
+                Token::StartTag { name, attributes, .. } if name == "col" => {
+                    push_table_element(&mut tree, &mut open_elements, "colgroup", &[])?;
+                    mode = InsertionMode::InColumnGroup;
+                    reprocess = true;
+                }
+                Token::StartTag { name, attributes, .. } if name == "tr" => {
+                    push_table_element(&mut tree, &mut open_elements, "tbody", &[])?;
+                    mode = InsertionMode::InTableBody;
+                    reprocess = true;
+                }
+                Token::StartTag { name, attributes, .. }
+                    if matches!(name.as_str(), "td" | "th") =>
+                {
+                    push_table_element(&mut tree, &mut open_elements, "tbody", &[])?;
+                    push_table_element(&mut tree, &mut open_elements, "tr", &[])?;
+                    mode = InsertionMode::InRow;
+                    reprocess = true;
+                }
+                Token::EndTag { name } if name == "table" => {
+                    close_arena_element("table", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InBody;
+                }
+                Token::EndTag { name }
+                    if matches!(
+                        name.as_str(),
+                        "body" | "caption" | "col" | "colgroup" | "html" | "tbody" | "td"
+                            | "tfoot" | "th" | "thead" | "tr"
+                    ) => {}
+                Token::Eof => reached_eof = true,
+                Token::Doctype { .. } => {}
+                Token::StartTag { name, attributes, .. } => {
+                    insert_fostered_element(
+                        &mut tree,
+                        document,
+                        &mut open_elements,
+                        name,
+                        attributes,
+                    )?;
+                }
+                Token::EndTag { .. } => {}
+            },
+            InsertionMode::InTableBody => match token {
+                Token::StartTag { name, attributes, .. } if name == "tr" => {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InRow;
+                }
+                Token::StartTag { name, attributes, .. }
+                    if matches!(name.as_str(), "td" | "th") =>
+                {
+                    push_table_element(&mut tree, &mut open_elements, "tr", &[])?;
+                    mode = InsertionMode::InRow;
+                    reprocess = true;
+                }
+                Token::EndTag { name }
+                    if matches!(name.as_str(), "tbody" | "thead" | "tfoot")
+                        && open_elements.iter().any(|node| {
+                            matches!(tree.local_name(*node), Ok(local_name) if local_name == name)
+                        }) =>
+                {
+                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                }
+                Token::EndTag { name } if name == "table" => {
+                    if open_elements.iter().any(|node| {
+                        matches!(tree.local_name(*node), Ok(local_name) if matches!(local_name, "tbody" | "thead" | "tfoot"))
+                    }) {
+                        close_current_table_section(
+                            &mut tree,
+                            document,
+                            &mut open_elements,
+                        )?;
+                        mode = InsertionMode::InTable;
+                        reprocess = true;
+                    }
+                }
+                Token::Eof => reached_eof = true,
+                _ => {
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+            },
+            InsertionMode::InRow => match token {
+                Token::StartTag { name, attributes, .. }
+                    if matches!(name.as_str(), "td" | "th") =>
+                {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InCell;
+                }
+                Token::EndTag { name } if name == "tr" => {
+                    close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTableBody;
+                }
+                Token::EndTag { name } if name == "table" => {
+                    close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTableBody;
+                    reprocess = true;
+                }
+                Token::EndTag { name }
+                    if matches!(name.as_str(), "tbody" | "thead" | "tfoot") =>
+                {
+                    close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTableBody;
+                    reprocess = true;
+                }
+                Token::Eof => reached_eof = true,
+                _ => {
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+            },
+            InsertionMode::InCell => match token {
+                Token::EndTag { name } if matches!(name.as_str(), "td" | "th") => {
+                    if open_elements.iter().any(|node| {
+                        matches!(tree.local_name(*node), Ok(local_name) if local_name == name)
+                    }) {
+                        close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InRow;
+                    }
+                }
+                Token::StartTag { name, .. } if matches!(name.as_str(), "td" | "th") => {
+                    close_current_cell(&mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InRow;
+                    reprocess = true;
+                }
+                Token::EndTag { name }
+                    if matches!(
+                        name.as_str(),
+                        "table" | "tr" | "tbody" | "thead" | "tfoot"
+                    ) =>
+                {
+                    if close_current_cell(&mut tree, document, &mut open_elements)? {
+                        mode = InsertionMode::InRow;
+                        reprocess = true;
+                    }
+                }
+                Token::StartTag { name, attributes, .. } if name == "table" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InTable;
+                }
+                Token::StartTag { name, attributes, .. } => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                }
+                Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
+                Token::EndTag { name } if name == "p" => {
+                    if !open_elements.iter().any(|node| {
+                        matches!(tree.local_name(*node), Ok(local_name) if local_name == "p")
+                    }) {
+                        let paragraph = tree.create_element("p", Vec::new())?;
+                        open_elements.push(paragraph);
+                    }
+                    close_arena_element("p", &mut tree, document, &mut open_elements)?;
+                }
+                Token::EndTag { name } => {
+                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Text { data } => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Doctype { .. } => {}
+                Token::Eof => reached_eof = true,
+            },
+            InsertionMode::InCaption => match token {
+                Token::EndTag { name } if name == "caption" => {
+                    close_arena_element("caption", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                }
+                Token::EndTag { name } if name == "table" => {
+                    close_arena_element("caption", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+                Token::EndTag { name }
+                    if matches!(
+                        name.as_str(),
+                        "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+                    ) =>
+                {
+                    close_arena_element("caption", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+                Token::Eof => reached_eof = true,
+                _ => {
+                    mode = InsertionMode::InBody;
+                    reprocess = true;
+                }
+            },
+            InsertionMode::InColumnGroup => match token {
+                Token::Text { data } if data.chars().all(is_html_whitespace) => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::StartTag { name, attributes, .. } if name == "col" => {
+                    let col = tree.create_element(name, dom_attributes(attributes))?;
+                    append_arena_node(&mut tree, document, &open_elements, col)?;
+                }
+                Token::EndTag { name } if name == "colgroup" => {
+                    close_arena_element("colgroup", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                }
+                Token::EndTag { name } if name == "col" => {}
+                Token::EndTag { name } if name == "table" => {
+                    close_arena_element("colgroup", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+                Token::Eof => reached_eof = true,
+                _ => {
+                    close_arena_element("colgroup", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+            },
             InsertionMode::BeforeHead => match token {
                 Token::Doctype { name } if !doctype_inserted => {
                     let doctype = tree.create_document_type(name.clone(), None, None)?;
@@ -227,6 +478,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::StartTag {
                     name, attributes, ..
+                } if name == "table" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InTable;
+                }
+                Token::StartTag {
+                    name, attributes, ..
                 } => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
@@ -270,6 +527,131 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     finish_arena_open_elements(&mut tree, document, &mut open_elements)?;
     tree.validate_invariants()?;
     Ok(tree)
+}
+
+fn push_table_element(
+    tree: &mut DomTree,
+    open_elements: &mut Vec<NodeId>,
+    name: &str,
+    attributes: &[crate::tokenizer::Attribute],
+) -> Result<NodeId, DomError> {
+    let element = tree.create_element(name, dom_attributes(attributes))?;
+    open_elements.push(element);
+    Ok(element)
+}
+
+fn close_current_table_section(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<(), DomError> {
+    let section = open_elements.iter().rev().find_map(|node| {
+        tree.local_name(*node).ok().and_then(|name| {
+            matches!(name, "tbody" | "thead" | "tfoot").then(|| name.to_owned())
+        })
+    });
+    if let Some(section) = section {
+        close_arena_element(&section, tree, document, open_elements)?;
+    }
+    Ok(())
+}
+
+fn close_current_cell(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<bool, DomError> {
+    let cell = open_elements.iter().rev().find_map(|node| {
+        tree.local_name(*node).ok().and_then(|name| {
+            matches!(name, "td" | "th").then(|| name.to_owned())
+        })
+    });
+    if let Some(cell) = cell {
+        close_arena_element(&cell, tree, document, open_elements)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn foster_parent_location(
+    tree: &DomTree,
+    document: NodeId,
+    open_elements: &[NodeId],
+) -> Result<(NodeId, Option<usize>), DomError> {
+    if let Some(table_position) = open_elements.iter().rposition(|node| {
+        matches!(tree.local_name(*node), Ok(name) if name == "table")
+    }) {
+        let table = open_elements[table_position];
+        if let Some(parent) = tree.parent(table)? {
+            let index = tree.children(parent)?
+                .iter()
+                .position(|child| *child == table)
+                .ok_or(DomError::NotAChild)?;
+            return Ok((parent, Some(index)));
+        }
+        if let Some(parent) = table_position.checked_sub(1).and_then(|position| open_elements.get(position)) {
+            return Ok((*parent, None));
+        }
+        return Ok((document, None));
+    }
+    Ok((open_elements.last().copied().unwrap_or(document), None))
+}
+
+fn insert_foster_parented_node(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &[NodeId],
+    node: NodeId,
+) -> Result<(), DomError> {
+    let (parent, index) = foster_parent_location(tree, document, open_elements)?;
+    if let Some(index) = index {
+        tree.insert_child(parent, index, node)
+    } else {
+        tree.append_child(parent, node)
+    }
+}
+
+fn append_fostered_text(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &[NodeId],
+    data: &str,
+) -> Result<(), DomError> {
+    if data.is_empty() {
+        return Ok(());
+    }
+    let (parent, index) = foster_parent_location(tree, document, open_elements)?;
+    let previous_text = match index {
+        Some(position) if position > 0 => tree.children(parent)?.get(position - 1).copied(),
+        Some(_) => None,
+        None => tree.children(parent)?.last().copied(),
+    }
+    .filter(|node| matches!(tree.node_kind(*node), Ok(NodeKind::Text { .. })));
+    if let Some(text) = previous_text {
+        return tree.append_character_data(text, data);
+    }
+
+    let text = tree.create_text(data.to_owned())?;
+    if let Some(index) = index {
+        tree.insert_child(parent, index, text)
+    } else {
+        tree.append_child(parent, text)
+    }
+}
+
+fn insert_fostered_element(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+    name: &str,
+    attributes: &[crate::tokenizer::Attribute],
+) -> Result<(), DomError> {
+    let element = tree.create_element(name, dom_attributes(attributes))?;
+    insert_foster_parented_node(tree, document, open_elements, element)?;
+    if !is_void_element(name) {
+        open_elements.push(element);
+    }
+    Ok(())
 }
 
 fn is_html_whitespace(character: char) -> bool {
@@ -427,7 +809,12 @@ fn close_arena_element(
     }
 
     let closed_element = open_elements.pop().ok_or(DomError::HierarchyRequest)?;
-    append_arena_node(tree, document, open_elements, closed_element)
+    // Foster-parented elements can be open on the stack while already attached elsewhere in the
+    // DOM tree. Closing them must not move them underneath the table currently on the stack.
+    if tree.parent(closed_element)?.is_none() {
+        append_arena_node(tree, document, open_elements, closed_element)?;
+    }
+    Ok(())
 }
 
 fn finish_arena_open_elements(
