@@ -44,3 +44,114 @@ Test
 |     <p>
 |     <hr>
 |     <p>
+#data
+<html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<head>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<body>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head></head>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head></head><body>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head></head><body></body>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head><body></body></html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head></body></html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><head><body></html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<html><body></html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<body></html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<head></html>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+</head>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+</body>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+</html>
+#document
+| <html>
+|   <head>
+|   <body>
