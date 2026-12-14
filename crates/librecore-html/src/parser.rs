@@ -842,12 +842,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         }
     }
 
-    flush_pending_table_text(
-        &mut tree,
-        document,
-        &open_elements,
-        &mut pending_table_text,
-    )?;
+    flush_pending_table_text(&mut tree, document, &open_elements, &mut pending_table_text)?;
     if mode != InsertionMode::InBody {
         if matches!(mode, InsertionMode::BeforeHead | InsertionMode::InHead) {
             close_arena_element("head", &mut tree, document, &mut open_elements)?;
@@ -1627,8 +1622,7 @@ mod tests {
             },
             Token::Eof,
         ];
-        let document =
-            parse_tokens(&tokens);
+        let document = parse_tokens(&tokens);
         let body = body_element(&document);
         assert_eq!(body.children().len(), 2);
         assert!(matches!(
