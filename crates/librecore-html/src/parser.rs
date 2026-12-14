@@ -1424,7 +1424,9 @@ mod tests {
         let document = parse("<table><select><option>choice<tr><td>cell</td></tr></table>");
         let body = body_element(&document);
         assert!(
-            body.children().iter().any(|node| element_name(node) == Some("table")),
+            body.children()
+                .iter()
+                .any(|node| element_name(node) == Some("table")),
             "expected table in recovered body: {body:#?}"
         );
         let table = element_named(body, "table");
@@ -1446,7 +1448,9 @@ mod tests {
             parse("<table><tr><td><select><option>choice</td><td>second</td></tr></table>");
         let body = body_element(&document);
         assert!(
-            body.children().iter().any(|node| element_name(node) == Some("table")),
+            body.children()
+                .iter()
+                .any(|node| element_name(node) == Some("table")),
             "expected table in recovered body: {body:#?}"
         );
         let table = element_named(body, "table");
