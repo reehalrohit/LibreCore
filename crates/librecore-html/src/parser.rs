@@ -1602,9 +1602,8 @@ mod tests {
 
     #[test]
     fn hidden_input_inside_table_is_inserted_in_table_without_foster_parenting() {
-        let document = parse(
-            "<table><input type='hidden' id='marker'><tr><td>cell</td></tr></table>",
-        );
+        let document =
+            parse("<table><input type='hidden' id='marker'><tr><td>cell</td></tr></table>");
         let body = body_element(&document);
         assert_eq!(body.children().len(), 1);
         let table = element_named(body, "table");
