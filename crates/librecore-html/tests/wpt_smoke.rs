@@ -59,7 +59,9 @@ fn wpt_fixture_repeated_paragraph_input_keeps_tokens_in_source_order() {
     let tree = parse_to_dom_tree("<p>One<p>Two").expect("WPT fixture input parses");
     tree.validate_invariants()
         .expect("parser output maintains DOM invariants");
-    let html = tree.children(tree.document_node()).expect("Document is valid")[0];
+    let html = tree
+        .children(tree.document_node())
+        .expect("Document is valid")[0];
     let paragraphs = tree.children(html).expect("html element is valid");
     assert_eq!(paragraphs.len(), 2);
     assert_eq!(tree.local_name(paragraphs[0]), Ok("p"));
@@ -102,8 +104,8 @@ fn wpt_fixture_line_break_input_emits_void_element_tokens() {
         ]
     );
 
-    let tree =
-        parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4").expect("WPT fixture input parses");
+    let tree = parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4")
+        .expect("WPT fixture input parses");
     tree.validate_invariants()
         .expect("parser output maintains DOM invariants");
 }
