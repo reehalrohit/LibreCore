@@ -1373,8 +1373,7 @@ mod tests {
 
     #[test]
     fn select_inside_table_returns_to_table_mode_when_closed() {
-        let document =
-            parse("<table><select><option>choose</select><tr><td>row</td></tr></table>");
+        let document = parse("<table><select><option>choose</select><tr><td>row</td></tr></table>");
         let table = element_named(body_element(&document), "table");
         let children = table.children();
         assert_eq!(children.len(), 2);
