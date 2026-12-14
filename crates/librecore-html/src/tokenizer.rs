@@ -57,7 +57,12 @@ pub enum Token {
 /// WHATWG HTML tokenization are not implemented. This function is not a conforming tokenizer.
 #[must_use]
 pub fn tokenize(input: &str) -> Vec<Token> {
-    let characters: Vec<char> = input.chars().collect();
+    // HTML input preprocessing replaces U+0000 with the replacement character.
+    // Apply it before tokenization so text, comments, names and attribute values agree.
+    let characters: Vec<char> = input
+        .chars()
+        .map(|character| if character == '\\0' { '\\u{fffd}' } else { character })
+        .collect();
     let mut cursor = 0;
     let mut tokens = Vec::new();
 
@@ -594,6 +599,36 @@ mod tests {
                         }
                     ],
                     self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn replaces_null_characters_in_text_comments_and_attribute_values() {
+        assert_eq!(
+            tokenize("a\\0<!--b\\0--><p title='c\\0'>d\\0</p>"),
+            vec![
+                Token::Text {
+                    data: "a\\u{fffd}".to_owned()
+                },
+                Token::Comment {
+                    data: "b\\u{fffd}".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("c\\u{fffd}".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "d\\u{fffd}".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
                 },
                 Token::Eof
             ]
