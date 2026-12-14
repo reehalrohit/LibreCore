@@ -23,8 +23,7 @@ pub fn parse(input: &str) -> Node {
 /// This compatibility API delegates all token handling and tree construction to the arena parser.
 #[must_use]
 pub fn parse_tokens(tokens: &[Token]) -> Node {
-    let tree =
-        parse_tokens_to_dom_tree(tokens).expect("HTML tokens must fit in the DOM arena");
+    let tree = parse_tokens_to_dom_tree(tokens).expect("HTML tokens must fit in the DOM arena");
     tree.to_owned_node(tree.document_node())
         .expect("a validated arena tree converts to the owned representation")
 }

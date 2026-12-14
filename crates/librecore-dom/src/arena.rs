@@ -684,11 +684,7 @@ impl DomTree {
             if expanded {
                 let mut children = Vec::with_capacity(node.children.len());
                 for child in &node.children {
-                    children.push(
-                        built
-                            .remove(child)
-                            .ok_or(DomError::InvariantViolation)?,
-                    );
+                    children.push(built.remove(child).ok_or(DomError::InvariantViolation)?);
                 }
                 built.insert(
                     id,
