@@ -152,6 +152,17 @@ impl DomTree {
                     if id != self.document || node.parent.is_some() {
                         return Err(DomError::InvariantViolation);
                     }
+                    let mut element_count = 0usize;
+                    for child_id in &node.children {
+                        match &self.node(*child_id)?.kind {
+                            NodeKind::Element { .. } => element_count += 1,
+                            NodeKind::Comment { .. } => {}
+                            _ => return Err(DomError::InvariantViolation),
+                        }
+                    }
+                    if element_count > 1 {
+                        return Err(DomError::InvariantViolation);
+                    }
                 }
                 NodeKind::Element { .. } => {}
                 NodeKind::Text { .. } | NodeKind::Comment { .. } => {
@@ -462,6 +473,7 @@ impl DomTree {
         if matches!(&self.node(child)?.kind, NodeKind::Document) {
             return Err(DomError::HierarchyRequest);
         }
+        self.validate_document_insertion(parent, child, None)?;
 
         let mut ancestor = Some(parent);
         while let Some(candidate) = ancestor {
@@ -562,6 +574,7 @@ impl DomTree {
         if matches!(&self.node(new_child)?.kind, NodeKind::Document) {
             return Err(DomError::HierarchyRequest);
         }
+        self.validate_document_insertion(parent, new_child, Some(old_child))?;
 
         let mut ancestor = Some(parent);
         while let Some(candidate) = ancestor {
@@ -580,6 +593,39 @@ impl DomTree {
         self.remove_child(parent, old_child)?;
         self.insert_child(parent, index, new_child)?;
         Ok(old_child)
+    }
+
+    fn validate_document_insertion(
+        &self,
+        parent: NodeId,
+        candidate: NodeId,
+        replaced: Option<NodeId>,
+    ) -> Result<(), DomError> {
+        if !matches!(&self.node(parent)?.kind, NodeKind::Document) {
+            return Ok(());
+        }
+
+        match &self.node(candidate)?.kind {
+            NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
+            _ => return Err(DomError::InvalidDocumentStructure),
+        }
+
+        let candidate_is_element =
+            matches!(&self.node(candidate)?.kind, NodeKind::Element { .. });
+        let mut existing_elements = 0usize;
+        for child in self.children(parent)? {
+            if Some(*child) == replaced || *child == candidate {
+                continue;
+            }
+            if matches!(&self.node(*child)?.kind, NodeKind::Element { .. }) {
+                existing_elements += 1;
+            }
+        }
+
+        if candidate_is_element && existing_elements > 0 {
+            return Err(DomError::InvalidDocumentStructure);
+        }
+        Ok(())
     }
 
     /// Destroys a detached subtree or removes and destroys an attached subtree.
