@@ -126,13 +126,17 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     reprocess = true;
                 }
                 Token::EndTag { name } if name == "table" => {
-                    close_arena_element("table", &mut tree, document, &mut open_elements)?;
-                    mode = reset_insertion_mode(&tree, &open_elements)?;
+                    if find_element_in_table_scope(&tree, &open_elements, &["table"])?.is_some() {
+                        close_arena_element("table", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                    }
                 }
                 Token::StartTag { name, .. } if name == "table" => {
-                    close_arena_element("table", &mut tree, document, &mut open_elements)?;
-                    mode = reset_insertion_mode(&tree, &open_elements)?;
-                    reprocess = true;
+                    if find_element_in_table_scope(&tree, &open_elements, &["table"])?.is_some() {
+                        close_arena_element("table", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                        reprocess = true;
+                    }
                 }
                 Token::EndTag { name }
                     if matches!(
@@ -168,18 +172,21 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     reprocess = true;
                 }
                 Token::EndTag { name }
-                    if matches!(name.as_str(), "tbody" | "thead" | "tfoot")
-                        && open_elements.iter().any(|node| {
-                            matches!(tree.local_name(*node), Ok(local_name) if local_name == name)
-                        }) =>
+                    if matches!(name.as_str(), "tbody" | "thead" | "tfoot") =>
                 {
-                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
-                    mode = InsertionMode::InTable;
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some() {
+                        close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InTable;
+                    }
                 }
                 Token::EndTag { name } if name == "table" => {
-                    if open_elements.iter().any(|node| {
-                        matches!(tree.local_name(*node), Ok(local_name) if matches!(local_name, "tbody" | "thead" | "tfoot"))
-                    }) {
+                    if find_element_in_table_scope(
+                        &tree,
+                        &open_elements,
+                        &["tbody", "thead", "tfoot"],
+                    )?
+                    .is_some()
+                    {
                         close_current_table_section(
                             &mut tree,
                             document,
@@ -203,20 +210,27 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     mode = InsertionMode::InCell;
                 }
                 Token::EndTag { name } if name == "tr" => {
-                    close_arena_element("tr", &mut tree, document, &mut open_elements)?;
-                    mode = InsertionMode::InTableBody;
+                    if find_element_in_table_scope(&tree, &open_elements, &["tr"])?.is_some() {
+                        close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InTableBody;
+                    }
                 }
                 Token::EndTag { name } if name == "table" => {
-                    close_arena_element("tr", &mut tree, document, &mut open_elements)?;
-                    mode = InsertionMode::InTableBody;
-                    reprocess = true;
+                    if find_element_in_table_scope(&tree, &open_elements, &["table"])?.is_some()
+                    {
+                        close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InTableBody;
+                        reprocess = true;
+                    }
                 }
                 Token::EndTag { name }
                     if matches!(name.as_str(), "tbody" | "thead" | "tfoot") =>
                 {
-                    close_arena_element("tr", &mut tree, document, &mut open_elements)?;
-                    mode = InsertionMode::InTableBody;
-                    reprocess = true;
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some() {
+                        close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InTableBody;
+                        reprocess = true;
+                    }
                 }
                 Token::Eof => reached_eof = true,
                 _ => {
@@ -226,9 +240,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
             },
             InsertionMode::InCell => match token {
                 Token::EndTag { name } if matches!(name.as_str(), "td" | "th") => {
-                    if open_elements.iter().any(|node| {
-                        matches!(tree.local_name(*node), Ok(local_name) if local_name == name)
-                    }) {
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some() {
                         close_arena_element(name, &mut tree, document, &mut open_elements)?;
                         mode = InsertionMode::InRow;
                     }
@@ -244,7 +256,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                         "table" | "tr" | "tbody" | "thead" | "tfoot"
                     ) =>
                 {
-                    if close_current_cell(&mut tree, document, &mut open_elements)? {
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some()
+                        && close_current_cell(&mut tree, document, &mut open_elements)?
+                    {
                         mode = InsertionMode::InRow;
                         reprocess = true;
                     }
@@ -588,16 +602,33 @@ fn push_table_element(
     Ok(element)
 }
 
+fn find_element_in_table_scope(
+    tree: &DomTree,
+    open_elements: &[NodeId],
+    targets: &[&str],
+) -> Result<Option<String>, DomError> {
+    for node in open_elements.iter().rev() {
+        let name = tree.local_name(*node)?;
+        if targets.contains(&name) {
+            return Ok(Some(name.to_owned()));
+        }
+        if matches!(name, "html" | "table" | "template") {
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
 fn close_current_table_section(
     tree: &mut DomTree,
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
-    let section = open_elements.iter().rev().find_map(|node| {
-        tree.local_name(*node)
-            .ok()
-            .and_then(|name| matches!(name, "tbody" | "thead" | "tfoot").then(|| name.to_owned()))
-    });
+    let section = find_element_in_table_scope(
+        tree,
+        open_elements,
+        &["tbody", "thead", "tfoot"],
+    )?;
     if let Some(section) = section {
         close_arena_element(&section, tree, document, open_elements)?;
     }
@@ -609,11 +640,7 @@ fn close_current_cell(
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<bool, DomError> {
-    let cell = open_elements.iter().rev().find_map(|node| {
-        tree.local_name(*node)
-            .ok()
-            .and_then(|name| matches!(name, "td" | "th").then(|| name.to_owned()))
-    });
+    let cell = find_element_in_table_scope(tree, open_elements, &["td", "th"])?;
     if let Some(cell) = cell {
         close_arena_element(&cell, tree, document, open_elements)?;
         return Ok(true);
