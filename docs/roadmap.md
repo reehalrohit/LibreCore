@@ -29,6 +29,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Add an initial insertion-mode state machine for BeforeHead, InHead, AfterHead and partial InBody, including implied head/body elements.
 - [x] Add an initial table insertion-mode slice for table sections, rows, cells, captions and column groups, with basic nested-table mode restoration.
 - [x] Add bounded foster parenting for non-whitespace table text and fostered elements, with malformed table recovery tests.
+- [x] Preserve foster-parented element descendants and end-of-input placement; prevent row, cell and section end tags from crossing table scope boundaries.
 - [ ] Complete standards-oriented HTML tree construction, including initial/doctype modes, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
