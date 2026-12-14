@@ -1027,6 +1027,71 @@ mod tests {
     }
 
     #[test]
+    fn table_rows_cells_and_implicit_sections_are_constructed() {
+        let document = parse("<table><tr><td>A</td><th>B</th></tr></table>");
+        let table = element_named(body_element(&document), "table");
+        let tbody = element_named(table, "tbody");
+        let row = element_named(tbody, "tr");
+        let cells = row.children();
+        assert_eq!(cells.len(), 2);
+        assert_eq!(element_name(&cells[0]), Some("td"));
+        assert_eq!(element_name(&cells[1]), Some("th"));
+        assert_eq!(cells[0].text_content(), Some("A".to_owned()));
+        assert_eq!(cells[1].text_content(), Some("B".to_owned()));
+    }
+
+    #[test]
+    fn non_whitespace_table_text_is_foster_parented_before_table() {
+        let document = parse("<table>before<tr><td>inside</td></tr>after</table>");
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert!(matches!(
+            body.children()[0].kind(),
+            NodeKind::Text { data } if data == "beforeafter"
+        ));
+        let table = element_named(body, "table");
+        let tbody = element_named(table, "tbody");
+        let row = element_named(tbody, "tr");
+        let cell = element_named(row, "td");
+        assert_eq!(cell.text_content(), Some("inside".to_owned()));
+    }
+
+    #[test]
+    fn fostered_elements_remain_outside_the_table_when_closed() {
+        let document =
+            parse("<table><div></div><tbody><tr><td>cell</td></tr></tbody></table>");
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert_eq!(element_name(&body.children()[0]), Some("div"));
+        assert!(body.children()[0].children().is_empty());
+        assert_eq!(element_name(&body.children()[1]), Some("table"));
+        let table = &body.children()[1];
+        let tbody = element_named(table, "tbody");
+        let row = element_named(tbody, "tr");
+        let cell = element_named(row, "td");
+        assert_eq!(cell.text_content(), Some("cell".to_owned()));
+    }
+
+    #[test]
+    fn table_caption_column_group_and_columns_keep_their_tree_order() {
+        let document = parse(
+            "<table><caption>Caption</caption><colgroup><col span='2'></colgroup><tbody><tr><td>x</td></tr></tbody></table>",
+        );
+        let table = element_named(body_element(&document), "table");
+        let children = table.children();
+        assert_eq!(children.len(), 3);
+        assert_eq!(element_name(&children[0]), Some("caption"));
+        assert_eq!(children[0].text_content(), Some("Caption".to_owned()));
+        assert_eq!(element_name(&children[1]), Some("colgroup"));
+        assert_eq!(element_name(&children[1].children()[0]), Some("col"));
+        assert_eq!(
+            children[1].children()[0].get_attribute("span"),
+            Ok(Some("2"))
+        );
+        assert_eq!(element_name(&children[2]), Some("tbody"));
+    }
+
+    #[test]
     fn unrelated_end_tags_inside_head_do_not_implicitly_close_head() {
         let document = parse("<script><div></script></div><title><p></title><p><p>");
         let head = head_element(&document);
