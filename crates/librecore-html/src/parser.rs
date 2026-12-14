@@ -592,7 +592,7 @@ fn reset_insertion_mode(
     tree: &DomTree,
     open_elements: &[NodeId],
 ) -> Result<InsertionMode, DomError> {
-    for node in open_elements.iter().rev() {
+    for (position, node) in open_elements.iter().enumerate().rev() {
         let name = tree.local_name(*node)?;
         let mode = match name {
             "td" | "th" => Some(InsertionMode::InCell),
@@ -600,7 +600,13 @@ fn reset_insertion_mode(
             "tbody" | "thead" | "tfoot" => Some(InsertionMode::InTableBody),
             "caption" => Some(InsertionMode::InCaption),
             "colgroup" => Some(InsertionMode::InColumnGroup),
-            "table" => Some(InsertionMode::InTable),
+            // A foster-parented element can remain later in the open-elements stack than its
+            // table. While that element is open, tokens continue through InBody.
+            "table" => Some(if position + 1 < open_elements.len() {
+                InsertionMode::InBody
+            } else {
+                InsertionMode::InTable
+            }),
             "head" => Some(InsertionMode::InHead),
             "body" | "html" => Some(InsertionMode::InBody),
             _ => None,
@@ -924,7 +930,11 @@ fn finish_arena_open_elements(
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
     while let Some(node) = open_elements.pop() {
-        append_arena_node(tree, document, open_elements, node)?;
+        // Foster-parented elements may already be attached before the table while remaining on
+        // the open-elements stack. Preserve that DOM parent during end-of-input stack cleanup.
+        if tree.parent(node)?.is_none() {
+            append_arena_node(tree, document, open_elements, node)?;
+        }
     }
     Ok(())
 }
@@ -1234,6 +1244,51 @@ mod tests {
         assert_eq!(body.children().len(), 2);
         assert_eq!(element_name(&body.children()[0]), Some("p"));
         assert_eq!(element_name(&body.children()[1]), Some("p"));
+    }
+
+    #[test]
+    fn fostered_element_owns_following_text_and_descendants_until_closed() {
+        let document = parse(
+            "<table><div>before<span>child</span>after</div><tr><td>cell</td></tr></table>",
+        );
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        let fostered = element_named(body, "div");
+        assert_eq!(
+            fostered.text_content(),
+            Some("beforechildafter".to_owned())
+        );
+        let children = fostered.children();
+        assert_eq!(children.len(), 3);
+        assert!(matches!(children[0].kind(), NodeKind::Text { data } if data == "before"));
+        assert_eq!(element_name(&children[1]), Some("span"));
+        assert!(matches!(children[2].kind(), NodeKind::Text { data } if data == "after"));
+        assert_eq!(element_name(&body.children()[1]), Some("table"));
+    }
+
+    #[test]
+    fn unclosed_fostered_element_stays_before_table_at_end_of_input() {
+        let document = parse("<table><div>unfinished");
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert_eq!(element_name(&body.children()[0]), Some("div"));
+        assert_eq!(
+            body.children()[0].text_content(),
+            Some("unfinished".to_owned())
+        );
+        assert_eq!(element_name(&body.children()[1]), Some("table"));
+    }
+
+    #[test]
+    fn unmatched_end_tag_cannot_close_an_element_across_a_table_boundary() {
+        let document = parse("<div><table><tr><td>inside</div>after</td></tr></table>end</div>");
+        let body = body_element(&document);
+        let outer_div = element_named(body, "div");
+        let table = element_named(outer_div, "table");
+        let cell = element_named(element_named(element_named(table, "tbody"), "tr"), "td");
+        assert_eq!(cell.text_content(), Some("insideafter".to_owned()));
+        assert_eq!(outer_div.text_content(), Some("insideafterend".to_owned()));
+        assert_eq!(body.children().len(), 1);
     }
 
     #[test]
