@@ -271,7 +271,10 @@ mod tests {
     fn element_attributes_can_be_read_set_and_removed() {
         let mut element = Node::element(
             "input",
-            vec![Attribute::new("type", "text"), Attribute::new("name", "query")],
+            vec![
+                Attribute::new("type", "text"),
+                Attribute::new("name", "query"),
+            ],
         );
 
         assert_eq!(element.get_attribute("type"), Ok(Some("text")));
@@ -294,7 +297,10 @@ mod tests {
             panic!("expected element node");
         };
         assert_eq!(
-            attributes.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(),
+            attributes
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["type", "placeholder"]
         );
     }
