@@ -19,7 +19,8 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
 - [x] Limited paragraph auto-closure before selected block-level start tags.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
-- [ ] DOM node identity, parent/child relationships and mutation model.
+- [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
+- [ ] DOM node identity, parent pointers and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.
 - [ ] Initial Web Platform Tests integration.
 

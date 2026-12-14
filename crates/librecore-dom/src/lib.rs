@@ -56,6 +56,8 @@ pub enum NodeKind {
 pub enum DomError {
     /// Text and comment nodes cannot contain child nodes.
     ChildrenNotAllowed,
+    /// The requested child index is outside the valid range.
+    IndexOutOfBounds,
 }
 
 impl fmt::Display for DomError {
@@ -64,6 +66,7 @@ impl fmt::Display for DomError {
             Self::ChildrenNotAllowed => {
                 formatter.write_str("this node kind cannot contain children")
             }
+            Self::IndexOutOfBounds => formatter.write_str("child index is out of bounds"),
         }
     }
 }
@@ -125,10 +128,31 @@ impl Node {
     /// This implements only the basic container rule. Full DOM hierarchy constraints and HTML
     /// tree-construction rules will be implemented in later stages.
     pub fn append_child(&mut self, child: Node) -> Result<(), DomError> {
+        self.insert_child(self.children.len(), child)
+    }
+
+    /// Inserts a child before the given index. The index may equal the child count.
+    pub fn insert_child(&mut self, index: usize, child: Node) -> Result<(), DomError> {
         match self.kind {
             NodeKind::Document | NodeKind::Element { .. } => {
-                self.children.push(child);
+                if index > self.children.len() {
+                    return Err(DomError::IndexOutOfBounds);
+                }
+                self.children.insert(index, child);
                 Ok(())
+            }
+            NodeKind::Text { .. } | NodeKind::Comment { .. } => Err(DomError::ChildrenNotAllowed),
+        }
+    }
+
+    /// Removes and returns the child at the given index.
+    pub fn remove_child(&mut self, index: usize) -> Result<Node, DomError> {
+        match self.kind {
+            NodeKind::Document | NodeKind::Element { .. } => {
+                if index >= self.children.len() {
+                    return Err(DomError::IndexOutOfBounds);
+                }
+                Ok(self.children.remove(index))
             }
             NodeKind::Text { .. } | NodeKind::Comment { .. } => Err(DomError::ChildrenNotAllowed),
         }
@@ -159,6 +183,26 @@ mod tests {
         assert_eq!(document.children().len(), 1);
         assert_eq!(document.children()[0].children().len(), 1);
         assert!(matches!(document.kind(), NodeKind::Document));
+    }
+
+    #[test]
+    fn children_can_be_inserted_and_removed_by_index() {
+        let mut parent = Node::element("div", vec![]);
+        parent.append_child(Node::text("first")).expect("append works");
+        parent.insert_child(0, Node::text("zero")).expect("insert works");
+        parent.insert_child(2, Node::text("last")).expect("insert at end works");
+
+        assert_eq!(parent.children().len(), 3);
+        assert_eq!(parent.remove_child(1), Ok(Node::text("first")));
+        assert_eq!(parent.children(), &[Node::text("zero"), Node::text("last")]);
+    }
+
+    #[test]
+    fn invalid_child_indices_are_rejected_without_mutation() {
+        let mut parent = Node::document();
+        assert_eq!(parent.insert_child(1, Node::text("x")), Err(DomError::IndexOutOfBounds));
+        assert_eq!(parent.remove_child(0), Err(DomError::IndexOutOfBounds));
+        assert!(parent.children().is_empty());
     }
 
     #[test]
