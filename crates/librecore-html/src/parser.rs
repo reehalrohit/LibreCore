@@ -82,18 +82,10 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     leading_document_comments += 1;
                 }
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {}
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "html" => {
+                Token::StartTag { name, attributes, .. } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "head" => {
+                Token::StartTag { name, attributes, .. } if name == "head" => {
                     merge_dom_attributes(&mut tree, head, attributes)?;
                     mode = InsertionMode::InHead;
                 }
@@ -134,18 +126,8 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 } if name == "head" => {
                     merge_dom_attributes(&mut tree, head, attributes)?;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if is_head_element(name) => {
-                    insert_body_element(
-                        &mut tree,
-                        document,
-                        &mut open_elements,
-                        name,
-                        attributes,
-                    )?;
+                Token::StartTag { name, attributes, .. } if is_head_element(name) => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
                 Token::StartTag {
                     name: "body",
@@ -197,15 +179,8 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "body" => {
-                    let body_node = tree.create_element(
-                        "body",
-                        dom_attributes(attributes),
-                    )?;
+                Token::StartTag { name, attributes, .. } if name == "body" => {
+                    let body_node = tree.create_element("body", dom_attributes(attributes))?;
                     tree.append_child(html, body_node)?;
                     open_elements = vec![html, body_node];
                     body = Some(body_node);
@@ -242,18 +217,8 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                         merge_dom_attributes(&mut tree, body_node, attributes)?;
                     }
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } => {
-                    insert_body_element(
-                        &mut tree,
-                        document,
-                        &mut open_elements,
-                        name,
-                        attributes,
-                    )?;
+                Token::StartTag { name, attributes, .. } => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
                 Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
                 Token::EndTag { name } => {
@@ -292,7 +257,16 @@ fn is_html_whitespace(character: char) -> bool {
 fn is_head_element(name: &str) -> bool {
     matches!(
         name,
-        "base" | "basefont" | "bgsound" | "link" | "meta" | "title" | "noframes" | "style" | "script" | "template"
+        "base"
+            | "basefont"
+            | "bgsound"
+            | "link"
+            | "meta"
+            | "title"
+            | "noframes"
+            | "style"
+            | "script"
+            | "template"
     )
 }
 
@@ -597,7 +571,9 @@ mod tests {
         ];
 
         let tree = parse_tokens_to_dom_tree(&tokens).expect("text tokens build a DOM tree");
-        let html = tree.children(tree.document_node()).expect("document is valid")[0];
+        let html = tree
+            .children(tree.document_node())
+            .expect("document is valid")[0];
         let body = tree.children(html).expect("html is valid")[1];
         let children = tree.children(body).expect("body is valid");
 
@@ -762,7 +738,10 @@ mod tests {
         assert_eq!(element_name(&head.children()[0]), Some("title"));
         assert_eq!(head.children()[0].text_content(), Some("page".to_owned()));
         assert_eq!(element_name(&body.children()[0]), Some("p"));
-        assert_eq!(body.children()[0].text_content(), Some("content".to_owned()));
+        assert_eq!(
+            body.children()[0].text_content(),
+            Some("content".to_owned())
+        );
     }
 
     #[test]
@@ -942,7 +921,8 @@ mod tests {
     #[test]
     fn keeps_the_first_duplicate_attribute() {
         let document = parse("<input disabled='first' disabled='second'>");
-        let NodeKind::Element { attributes, .. } = body_element(&document).children()[0].kind() else {
+        let NodeKind::Element { attributes, .. } = body_element(&document).children()[0].kind()
+        else {
             panic!("expected input element");
         };
 
