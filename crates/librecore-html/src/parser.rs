@@ -95,9 +95,8 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 if !data.is_empty() {
                     let parent = open_elements.last().copied().unwrap_or(document);
                     let previous_sibling = tree.children(parent)?.last().copied();
-                    let adjacent_text = previous_sibling.filter(|node| {
-                        matches!(tree.node_kind(*node), Ok(NodeKind::Text { .. }))
-                    });
+                    let adjacent_text = previous_sibling
+                        .filter(|node| matches!(tree.node_kind(*node), Ok(NodeKind::Text { .. })));
 
                     if let Some(text_node) = adjacent_text {
                         tree.append_character_data(text_node, data)?;
