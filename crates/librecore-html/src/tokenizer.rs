@@ -72,9 +72,10 @@ fn special_state_for_tag(name: &str) -> Option<TokenizerState> {
 
 /// Tokenizes the supported HTML subset into a sequence ending with Token::Eof.
 ///
-/// This state-driven implementation is still partial: tag/attribute parsing, comment parsing,
-/// doctype parsing and character references are not yet a complete transcription of the WHATWG
-/// tokenizer. Script-data escaped and double-escaped transitions are also still outstanding.
+/// This state-driven implementation remains partial: tag/attribute parsing, comment parsing,
+/// doctype parsing and character references are not a complete transcription of the WHATWG
+/// tokenizer. Script-data dash/dash-dash transitions and several other detailed substates remain
+/// approximations.
 #[must_use]
 pub fn tokenize(input: &str) -> Vec<Token> {
     let characters: Vec<char> = input
@@ -142,15 +143,19 @@ pub fn tokenize(input: &str) -> Vec<Token> {
                     state = TokenizerState::Data;
                     continue;
                 };
-                let decode_references = special_state == TokenizerState::Rcdata;
-                consume_special_text(
-                    &characters,
-                    &mut cursor,
-                    &tag_name,
-                    decode_references,
-                    special_state == TokenizerState::Plaintext,
-                    &mut tokens,
-                );
+                if special_state == TokenizerState::ScriptData {
+                    consume_script_data(&characters, &mut cursor, &tag_name, &mut tokens);
+                } else {
+                    let decode_references = special_state == TokenizerState::Rcdata;
+                    consume_special_text(
+                        &characters,
+                        &mut cursor,
+                        &tag_name,
+                        decode_references,
+                        special_state == TokenizerState::Plaintext,
+                        &mut tokens,
+                    );
+                }
                 state = TokenizerState::Data;
             }
         }
@@ -209,10 +214,89 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
         || is_end_tag_start(characters, cursor)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ScriptDataMode {
+    Data,
+    Escaped,
+    DoubleEscaped,
+}
+
+/// A bounded implementation of the script-data, escaped and double-escaped transitions.
+///
+/// It preserves the escape delimiters as character data. Appropriate end tags terminate both
+/// normal and escaped script data; a </script sequence in double-escaped data only returns to the
+/// escaped mode and therefore remains text. The detailed dash/dash-dash substates and temporary
+/// buffer semantics are still simplified.
+fn consume_script_data(
+    characters: &[char],
+    cursor: &mut usize,
+    tag_name: &str,
+    tokens: &mut Vec<Token>,
+) {
+    let text_start = *cursor;
+    let mut mode = ScriptDataMode::Data;
+
+    while *cursor < characters.len() {
+        if mode != ScriptDataMode::DoubleEscaped
+            && is_appropriate_special_end_tag(characters, *cursor, tag_name)
+        {
+            break;
+        }
+
+        match mode {
+            ScriptDataMode::Data
+                if starts_with_ascii_case_insensitive(characters, *cursor, "<!--") =>
+            {
+                *cursor += 4;
+                mode = ScriptDataMode::Escaped;
+            }
+            ScriptDataMode::Escaped
+                if starts_with_ascii_case_insensitive(characters, *cursor, "-->") =>
+            {
+                *cursor += 3;
+                mode = ScriptDataMode::Data;
+            }
+            ScriptDataMode::Escaped
+                if is_script_tag_candidate(characters, *cursor, "<script") =>
+            {
+                *cursor += "<script".len();
+                mode = ScriptDataMode::DoubleEscaped;
+            }
+            ScriptDataMode::DoubleEscaped
+                if is_script_tag_candidate(characters, *cursor, "</script") =>
+            {
+                *cursor += "</script".len();
+                mode = ScriptDataMode::Escaped;
+            }
+            _ => *cursor += 1,
+        }
+    }
+
+    if text_start < *cursor {
+        tokens.push(Token::Text {
+            data: characters[text_start..*cursor].iter().collect(),
+        });
+    }
+
+    if *cursor < characters.len() {
+        tokens.push(parse_end_tag(characters, cursor));
+    }
+}
+
+/// Matches a script marker followed by a delimiter allowed by the script-data states.
+fn is_script_tag_candidate(characters: &[char], cursor: usize, marker: &str) -> bool {
+    if !starts_with_ascii_case_insensitive(characters, cursor, marker) {
+        return false;
+    }
+    let name_end = cursor + marker.chars().count();
+    characters.get(name_end).is_some_and(|character| {
+        is_html_whitespace(*character) || matches!(character, '/' | '>')
+    })
+}
+
 /// Consumes special element text up to its matching end-tag candidate.
 ///
-/// This scanner is bounded and still does not implement the complete WHATWG script-data,
-/// escaped or double-escaped transitions.
+/// This scanner is bounded and still does not implement the full WHATWG tokenizer state graph.
 fn consume_special_text(
     characters: &[char],
     cursor: &mut usize,
