@@ -144,12 +144,15 @@ fn finish_open_elements(document: &mut Node, open_elements: &mut Vec<Node>) {
 }
 
 fn close_open_definition_item(document: &mut Node, open_elements: &mut Vec<Node>) {
-    let name = open_elements.iter().rev().find_map(|node| match node.kind() {
-        NodeKind::Element { local_name, .. } if matches!(local_name.as_str(), "dt" | "dd") => {
-            Some(local_name.clone())
-        }
-        _ => None,
-    });
+    let name = open_elements
+        .iter()
+        .rev()
+        .find_map(|node| match node.kind() {
+            NodeKind::Element { local_name, .. } if matches!(local_name.as_str(), "dt" | "dd") => {
+                Some(local_name.clone())
+            }
+            _ => None,
+        });
 
     if let Some(name) = name {
         close_element(&name, document, open_elements);
