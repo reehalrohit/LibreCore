@@ -264,14 +264,14 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
 }
 
 fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
-    let raw_value = match characters.get(*cursor).copied() {
+    let raw_value: String = match characters.get(*cursor).copied() {
         Some(quote @ ('\'' | '"')) => {
             *cursor += 1;
             let start = *cursor;
             while *cursor < characters.len() && characters[*cursor] != quote {
                 *cursor += 1;
             }
-            let value = characters[start..*cursor].iter().collect();
+            let value: String = characters[start..*cursor].iter().collect();
             if *cursor < characters.len() {
                 *cursor += 1;
             }
