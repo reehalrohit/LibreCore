@@ -547,9 +547,9 @@ fn close_current_table_section(
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
     let section = open_elements.iter().rev().find_map(|node| {
-        tree.local_name(*node).ok().and_then(|name| {
-            matches!(name, "tbody" | "thead" | "tfoot").then(|| name.to_owned())
-        })
+        tree.local_name(*node)
+            .ok()
+            .and_then(|name| matches!(name, "tbody" | "thead" | "tfoot").then(|| name.to_owned()))
     });
     if let Some(section) = section {
         close_arena_element(&section, tree, document, open_elements)?;
@@ -563,9 +563,9 @@ fn close_current_cell(
     open_elements: &mut Vec<NodeId>,
 ) -> Result<bool, DomError> {
     let cell = open_elements.iter().rev().find_map(|node| {
-        tree.local_name(*node).ok().and_then(|name| {
-            matches!(name, "td" | "th").then(|| name.to_owned())
-        })
+        tree.local_name(*node)
+            .ok()
+            .and_then(|name| matches!(name, "td" | "th").then(|| name.to_owned()))
     });
     if let Some(cell) = cell {
         close_arena_element(&cell, tree, document, open_elements)?;
@@ -579,18 +579,23 @@ fn foster_parent_location(
     document: NodeId,
     open_elements: &[NodeId],
 ) -> Result<(NodeId, Option<usize>), DomError> {
-    if let Some(table_position) = open_elements.iter().rposition(|node| {
-        matches!(tree.local_name(*node), Ok(name) if name == "table")
-    }) {
+    if let Some(table_position) = open_elements
+        .iter()
+        .rposition(|node| matches!(tree.local_name(*node), Ok(name) if name == "table"))
+    {
         let table = open_elements[table_position];
         if let Some(parent) = tree.parent(table)? {
-            let index = tree.children(parent)?
+            let index = tree
+                .children(parent)?
                 .iter()
                 .position(|child| *child == table)
                 .ok_or(DomError::NotAChild)?;
             return Ok((parent, Some(index)));
         }
-        if let Some(parent) = table_position.checked_sub(1).and_then(|position| open_elements.get(position)) {
+        if let Some(parent) = table_position
+            .checked_sub(1)
+            .and_then(|position| open_elements.get(position))
+        {
             return Ok((*parent, None));
         }
         return Ok((document, None));
