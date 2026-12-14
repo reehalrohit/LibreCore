@@ -232,3 +232,30 @@ fn wpt_fixture_script_and_title_remain_in_head_after_unrelated_end_tag() {
     assert_eq!(tree.local_name(body_children[0]), Ok("p"));
     assert_eq!(tree.local_name(body_children[1]), Ok("p"));
 }
+
+#[test]
+fn wpt_fixture_implicit_table_sections_build_nested_cells() {
+    let tree = parse_to_dom_tree("<b><table><td><i></table>")
+        .expect("WPT malformed table fixture parses");
+    tree.validate_invariants()
+        .expect("table recovery preserves DOM invariants");
+
+    let document = tree.document_node();
+    let html = tree.children(document).expect("Document is valid")[0];
+    let body = tree.children(html).expect("html is valid")[1];
+    let body_children = tree.children(body).expect("body is valid");
+    assert_eq!(body_children.len(), 1);
+    assert_eq!(tree.local_name(body_children[0]), Ok("b"));
+
+    let bold_children = tree.children(body_children[0]).expect("b is valid");
+    assert_eq!(bold_children.len(), 1);
+    assert_eq!(tree.local_name(bold_children[0]), Ok("table"));
+    let table_children = tree.children(bold_children[0]).expect("table is valid");
+    assert_eq!(tree.local_name(table_children[0]), Ok("tbody"));
+    let section_children = tree.children(table_children[0]).expect("tbody is valid");
+    assert_eq!(tree.local_name(section_children[0]), Ok("tr"));
+    let row_children = tree.children(section_children[0]).expect("tr is valid");
+    assert_eq!(tree.local_name(row_children[0]), Ok("td"));
+    let cell_children = tree.children(row_children[0]).expect("td is valid");
+    assert_eq!(tree.local_name(cell_children[0]), Ok("i"));
+}
