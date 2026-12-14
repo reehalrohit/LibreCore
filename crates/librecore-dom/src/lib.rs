@@ -61,7 +61,9 @@ pub enum DomError {
 impl fmt::Display for DomError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ChildrenNotAllowed => formatter.write_str("this node kind cannot contain children"),
+            Self::ChildrenNotAllowed => {
+                formatter.write_str("this node kind cannot contain children")
+            }
         }
     }
 }
@@ -148,8 +150,11 @@ mod tests {
     fn document_can_contain_elements_and_text() {
         let mut document = Node::document();
         let mut html = Node::element("html", vec![Attribute::new("lang", "en")]);
-        html.append_child(Node::text("hello")).expect("element accepts children");
-        document.append_child(html).expect("document accepts children");
+        html.append_child(Node::text("hello"))
+            .expect("element accepts children");
+        document
+            .append_child(html)
+            .expect("document accepts children");
 
         assert_eq!(document.children().len(), 1);
         assert_eq!(document.children()[0].children().len(), 1);
