@@ -44,7 +44,11 @@ pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
 pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut tree = DomTree::new();
     let document = tree.document_node();
-    let mut open_elements: Vec<NodeId> = Vec::new();
+    // The HTML parser always creates the Document's single document element. An explicit
+    // <html> start tag later contributes attributes to this implied element.
+    let html = tree.create_element("html", Vec::new())?;
+    tree.append_child(document, html)?;
+    let mut open_elements: Vec<NodeId> = vec![html];
 
     for token in tokens {
         match token {
@@ -55,6 +59,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 attributes,
                 self_closing: _,
             } => {
+                if name == "html" {
+                    for attribute in attributes {
+                        tree.set_attribute(html, attribute.name.clone(), attribute.value.clone().unwrap_or_default())?;
+                    }
+                    continue;
+                }
                 if closes_paragraph(name) {
                     close_arena_element("p", &mut tree, document, &mut open_elements)?;
                 }
@@ -85,7 +95,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
             }
             Token::EndTag { name } => {
-                close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                if name != "html" {
+                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                }
             }
             Token::Comment { data } => {
                 let comment = tree.create_comment(data.clone())?;
