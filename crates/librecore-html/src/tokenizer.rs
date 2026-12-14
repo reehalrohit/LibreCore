@@ -129,7 +129,7 @@ pub fn tokenize(input: &str) -> Vec<Token> {
                     }
                     let raw_text: String = characters[text_start..cursor].iter().collect();
                     tokens.push(Token::Text {
-                        data: decode_character_references(&raw_text),
+                        data: decode_character_references(&raw_text, false),
                     });
                 }
             }
@@ -236,7 +236,7 @@ fn consume_special_text(
     if text_start < *cursor {
         let raw_text: String = characters[text_start..*cursor].iter().collect();
         let data = if decode_references {
-            decode_character_references(&raw_text)
+            decode_character_references(&raw_text, false)
         } else {
             raw_text
         };
@@ -488,10 +488,10 @@ fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
         }
     };
 
-    decode_character_references(&raw_value)
+    decode_character_references(&raw_value, true)
 }
 
-fn decode_character_references(input: &str) -> String {
+fn decode_character_references(input: &str, in_attribute: bool) -> String {
     let characters: Vec<char> = input.chars().collect();
     let mut output = String::with_capacity(input.len());
     let mut cursor = 0;
@@ -503,7 +503,7 @@ fn decode_character_references(input: &str) -> String {
             continue;
         }
 
-        if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor) {
+        if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor, in_attribute) {
             output.push(decoded);
             cursor = next_cursor;
         } else {
@@ -515,28 +515,46 @@ fn decode_character_references(input: &str) -> String {
     output
 }
 
-fn decode_reference_at(characters: &[char], ampersand: usize) -> Option<(char, usize)> {
+fn decode_reference_at(
+    characters: &[char],
+    ampersand: usize,
+    in_attribute: bool,
+) -> Option<(char, usize)> {
     let next = ampersand + 1;
     if characters.get(next) == Some(&'#') {
         return decode_numeric_reference(characters, ampersand);
     }
 
-    const NAMED_REFERENCES: [(&str, char); 6] = [
-        ("amp;", '&'),
-        ("lt;", '<'),
-        ("gt;", '>'),
-        ("quot;", '"'),
-        ("apos;", '\''),
-        ("nbsp;", '\u{00a0}'),
+    // This is a deliberately small named-reference table. The entries without semicolons
+    // are the legacy forms in this subset; the full WHATWG table contains many more entries.
+    const NAMED_REFERENCES: [(&str, char, bool); 11] = [
+        ("amp;", '&', false),
+        ("lt;", '<', false),
+        ("gt;", '>', false),
+        ("quot;", '"', false),
+        ("apos;", '\'', false),
+        ("nbsp;", '\u{00a0}', false),
+        ("amp", '&', true),
+        ("lt", '<', true),
+        ("gt", '>', true),
+        ("quot", '"', true),
+        ("nbsp", '\u{00a0}', true),
     ];
 
-    for (name, value) in NAMED_REFERENCES {
+    for (name, value, legacy_without_semicolon) in NAMED_REFERENCES {
         let end = next + name.chars().count();
-        if let Some(candidate) = characters.get(next..end) {
-            let candidate: String = candidate.iter().collect();
-            if candidate == name {
-                return Some((value, end));
+        if characters.get(next..end).is_some_and(|candidate| {
+            candidate.iter().copied().eq(name.chars())
+        }) {
+            if legacy_without_semicolon
+                && in_attribute
+                && characters.get(end).is_some_and(|next_character| {
+                    next_character.is_ascii_alphanumeric() || *next_character == '='
+                })
+            {
+                continue;
             }
+            return Some((value, end));
         }
     }
 
@@ -1067,6 +1085,33 @@ mod tests {
                     data: "end <".to_owned()
                 },
                 Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_legacy_semicolonless_references_with_attribute_ambiguity_rules() {
+        assert_eq!(
+            tokenize("Fish &amp chips &lt;one&gt;"),
+            vec![
+                Token::Text {
+                    data: "Fish & chips <one>".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+        assert_eq!(
+            tokenize("<p title='&amp; &ampx &amp='>"),
+            vec![
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("& &ampx &amp=".to_owned())
+                    }],
+                    self_closing: false,
+                },
+                Token::Eof,
             ]
         );
     }
