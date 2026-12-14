@@ -167,6 +167,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     }
 
     finish_arena_open_elements(&mut tree, document, &mut open_elements)?;
+    tree.validate_invariants()?;
     Ok(tree)
 }
 

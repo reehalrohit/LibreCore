@@ -194,7 +194,9 @@ impl DomTree {
             return Err(DomError::InvariantViolation);
         }
 
-        // A parent cycle would make ancestor traversal and mutation unsafe.
+        // A parent cycle would make ancestor traversal and mutation unsafe. Cache completed
+        // paths so the full audit remains linear in the number of live nodes.
+        let mut completed = HashSet::new();
         for (slot_index, slot) in self.slots.iter().enumerate() {
             if slot.node.is_none() {
                 continue;
@@ -205,15 +207,24 @@ impl DomTree {
                 slot: u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?,
                 generation: slot.generation,
             };
-            let mut visited = HashSet::new();
-            let mut current = Some(start);
+            if completed.contains(&start) {
+                continue;
+            }
 
+            let mut path = Vec::new();
+            let mut current_path = HashSet::new();
+            let mut current = Some(start);
             while let Some(id) = current {
-                if !visited.insert(id) {
+                if completed.contains(&id) {
+                    break;
+                }
+                if !current_path.insert(id) {
                     return Err(DomError::InvariantViolation);
                 }
+                path.push(id);
                 current = self.node(id)?.parent;
             }
+            completed.extend(path);
         }
 
         Ok(())
@@ -857,6 +868,14 @@ mod tests {
             .expect("child moves to second parent");
         assert_eq!(tree.validate_invariants(), Ok(()));
 
+        tree.insert_child(document, 0, second_parent)
+            .expect("same-parent move reorders document children");
+        assert_eq!(tree.validate_invariants(), Ok(()));
+        assert_eq!(
+            tree.children(document),
+            Ok(&[second_parent, first_parent][..])
+        );
+
         tree.remove_child(second_parent, child)
             .expect("child is detached");
         assert_eq!(tree.validate_invariants(), Ok(()));
@@ -870,6 +889,23 @@ mod tests {
             .expect("empty first parent is destroyed");
         assert_eq!(tree.validate_invariants(), Ok(()));
         assert_eq!(tree.parent(detached), Ok(None));
+    }
+
+    #[test]
+    fn invariant_audit_rejects_duplicate_free_slots() {
+        let mut tree = DomTree::new();
+        let temporary = tree
+            .create_element("temporary", vec![])
+            .expect("temporary node is allocated");
+        tree.destroy_subtree(temporary)
+            .expect("temporary node is destroyed");
+        let free_slot = *tree.free_slots.last().expect("destroyed slot is reusable");
+        tree.free_slots.push(free_slot);
+
+        assert_eq!(
+            tree.validate_invariants(),
+            Err(DomError::InvariantViolation)
+        );
     }
 
     #[test]
