@@ -173,9 +173,11 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                         name,
                         attributes,
                     )?;
+                    mode = InsertionMode::InBody;
                 }
-                Token::EndTag { name } => {
-                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                Token::EndTag { .. } => {
+                    mode = InsertionMode::InBody;
+                    reprocess = true;
                 }
             },
             InsertionMode::InTableBody => match token {
@@ -285,16 +287,18 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
                 Token::EndTag { name } if name == "p" => {
-                    if !open_elements.iter().any(|node| {
-                        matches!(tree.local_name(*node), Ok(local_name) if local_name == "p")
-                    }) {
+                    if find_element_in_table_scope(&tree, &open_elements, &["p"])?.is_none() {
                         let paragraph = tree.create_element("p", Vec::new())?;
                         open_elements.push(paragraph);
                     }
                     close_arena_element("p", &mut tree, document, &mut open_elements)?;
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
                 }
                 Token::EndTag { name } => {
-                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some() {
+                        close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    }
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
                 }
                 Token::Comment { data } => {
                     let comment = tree.create_comment(data.clone())?;
