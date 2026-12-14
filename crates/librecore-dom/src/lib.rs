@@ -219,6 +219,35 @@ impl Node {
         }
     }
 
+    /// Removes empty descendant Text nodes and merges adjacent Text siblings.
+    ///
+    /// The first Text node in each adjacent run is retained. Comments and Elements separate
+    /// runs; nested Elements are normalized recursively. A Text or Comment root is unchanged.
+    pub fn normalize(&mut self) {
+        for child in &mut self.children {
+            child.normalize();
+        }
+
+        let mut normalized: Vec<Node> = Vec::with_capacity(self.children.len());
+        for child in self.children.drain(..) {
+            if matches!(&child.kind, NodeKind::Text { data } if data.is_empty()) {
+                continue;
+            }
+
+            if let Some(previous) = normalized.last_mut() {
+                if let (NodeKind::Text { data: previous_data }, NodeKind::Text { data }) =
+                    (&mut previous.kind, &child.kind)
+                {
+                    previous_data.push_str(data);
+                    continue;
+                }
+            }
+
+            normalized.push(child);
+        }
+        self.children = normalized;
+    }
+
     /// Returns this node's text content.
     ///
     /// Element nodes concatenate descendant text nodes in tree order, excluding comments.
@@ -524,6 +553,61 @@ mod tests {
             Err(DomError::NotCharacterData)
         );
         assert_eq!(element.character_data(), Err(DomError::NotCharacterData));
+    }
+
+    #[test]
+    fn normalize_removes_empty_text_and_merges_adjacent_text_recursively() {
+        let mut root = Node::element("div", vec![]);
+        root.append_child(Node::text("Hello"))
+            .expect("root accepts text");
+        root.append_child(Node::text(""))
+            .expect("root accepts empty text");
+        root.append_child(Node::text(" world"))
+            .expect("root accepts text");
+        root.append_child(Node::comment("boundary"))
+            .expect("root accepts comments");
+        root.append_child(Node::text(""))
+            .expect("root accepts empty text");
+        root.append_child(Node::text("!"))
+            .expect("root accepts text");
+
+        let mut nested = Node::element("span", vec![]);
+        nested
+            .append_child(Node::text("nested "))
+            .expect("nested element accepts text");
+        nested
+            .append_child(Node::text("text"))
+            .expect("nested element accepts text");
+        root.append_child(nested)
+            .expect("root accepts nested element");
+
+        root.normalize();
+
+        assert_eq!(root.children().len(), 4);
+        assert_eq!(
+            root.children()[0].kind(),
+            &NodeKind::Text {
+                data: "Hello world".to_owned()
+            }
+        );
+        assert_eq!(
+            root.children()[1].kind(),
+            &NodeKind::Comment {
+                data: "boundary".to_owned()
+            }
+        );
+        assert_eq!(
+            root.children()[2].kind(),
+            &NodeKind::Text {
+                data: "!".to_owned()
+            }
+        );
+        assert_eq!(
+            root.children()[3].text_content(),
+            Some("nested text".to_owned())
+        );
+        root.normalize();
+        assert_eq!(root.children().len(), 4);
     }
 
     #[test]

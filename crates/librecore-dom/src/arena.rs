@@ -365,6 +365,52 @@ impl DomTree {
         Ok(())
     }
 
+    /// Removes empty descendant Text nodes and merges adjacent Text siblings.
+    ///
+    /// The first Text node in each adjacent run is retained. Comments and Elements separate
+    /// runs; nested Elements are normalized recursively. Removed nodes receive invalid handles.
+    pub fn normalize(&mut self, root: NodeId) -> Result<(), DomError> {
+        let mut pending = vec![root];
+        let mut traversal = Vec::new();
+
+        while let Some(id) = pending.pop() {
+            let children = self.children(id)?.to_vec();
+            traversal.push(id);
+            pending.extend(children);
+        }
+
+        for parent in traversal.into_iter().rev() {
+            let children = self.children(parent)?.to_vec();
+            let mut previous_text: Option<NodeId> = None;
+            let mut removed = Vec::new();
+
+            for child in children {
+                match self.node(child)?.kind.clone() {
+                    NodeKind::Text { data } if data.is_empty() => {
+                        removed.push(child);
+                    }
+                    NodeKind::Text { data } => {
+                        if let Some(previous) = previous_text {
+                            self.append_character_data(previous, &data)?;
+                            removed.push(child);
+                        } else {
+                            previous_text = Some(child);
+                        }
+                    }
+                    NodeKind::Document | NodeKind::Element { .. } | NodeKind::Comment { .. } => {
+                        previous_text = None;
+                    }
+                }
+            }
+
+            for child in removed {
+                self.destroy_subtree(child)?;
+            }
+        }
+
+        Ok(())
+    }
+
     /// Returns the text content for a node using the supported DOM node kinds.
     ///
     /// Element nodes concatenate descendant text and exclude descendant comments. Text and
@@ -568,6 +614,82 @@ mod tests {
             tree.character_data(element),
             Err(DomError::NotCharacterData)
         );
+    }
+
+    #[test]
+    fn arena_normalize_merges_text_and_invalidates_removed_handles() {
+        let mut tree = DomTree::new();
+        let root = tree
+            .create_element("div", vec![])
+            .expect("root is allocated");
+        let first = tree.create_text("Hello").expect("text is allocated");
+        let empty = tree.create_text("").expect("empty text is allocated");
+        let second = tree
+            .create_text(" world")
+            .expect("second text is allocated");
+        let comment = tree
+            .create_comment("boundary")
+            .expect("comment is allocated");
+        let empty_after_comment = tree
+            .create_text("")
+            .expect("empty text is allocated");
+        let after_comment = tree
+            .create_text("!")
+            .expect("text is allocated");
+        let nested = tree
+            .create_element("span", vec![])
+            .expect("nested element is allocated");
+        let nested_first = tree
+            .create_text("nested ")
+            .expect("nested text is allocated");
+        let nested_second = tree
+            .create_text("text")
+            .expect("nested text is allocated");
+
+        tree.append_child(tree.document_node(), root)
+            .expect("root is attached");
+        for child in [first, empty, second, comment, empty_after_comment, after_comment, nested] {
+            tree.append_child(root, child).expect("child is attached");
+        }
+        tree.append_child(nested, nested_first)
+            .expect("nested text is attached");
+        tree.append_child(nested, nested_second)
+            .expect("nested text is attached");
+
+        tree.normalize(root).expect("subtree normalizes");
+
+        assert_eq!(
+            tree.children(root),
+            Ok(&[first, comment, after_comment, nested][..])
+        );
+        assert_eq!(tree.character_data(first), Ok("Hello world"));
+        assert_eq!(tree.character_data(after_comment), Ok("!"));
+        assert_eq!(tree.children(nested), Ok(&[nested_first][..]));
+        assert_eq!(tree.character_data(nested_first), Ok("nested text"));
+        for removed in [empty, second, empty_after_comment, nested_second] {
+            assert_eq!(tree.node_kind(removed), Err(DomError::InvalidNodeId));
+        }
+        assert_eq!(
+            tree.text_content(root),
+            Ok(Some("Hello world!nested text".to_owned()))
+        );
+
+        tree.normalize(root).expect("normalization is idempotent");
+        assert_eq!(
+            tree.children(root),
+            Ok(&[first, comment, after_comment, nested][..])
+        );
+    }
+
+    #[test]
+    fn arena_normalize_accepts_text_roots_without_mutating_them() {
+        let mut tree = DomTree::new();
+        let text = tree.create_text("unchanged").expect("text is allocated");
+
+        tree.normalize(text).expect("text root has no child nodes");
+
+        assert_eq!(tree.character_data(text), Ok("unchanged"));
+        assert!(tree.children(text).expect("text is valid").is_empty());
     }
 
     #[test]
