@@ -1104,9 +1104,7 @@ mod tests {
         let child = tree
             .create_element("section", vec![])
             .expect("child is allocated");
-        let grandchild = tree
-            .create_text("text")
-            .expect("grandchild is allocated");
+        let grandchild = tree.create_text("text").expect("grandchild is allocated");
         let detached_root = tree
             .create_element("detached", vec![])
             .expect("detached root is allocated");
