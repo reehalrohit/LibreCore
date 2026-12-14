@@ -610,8 +610,7 @@ impl DomTree {
             _ => return Err(DomError::InvalidDocumentStructure),
         }
 
-        let candidate_is_element =
-            matches!(&self.node(candidate)?.kind, NodeKind::Element { .. });
+        let candidate_is_element = matches!(&self.node(candidate)?.kind, NodeKind::Element { .. });
         let mut existing_elements = 0usize;
         for child in self.children(parent)? {
             if Some(*child) == replaced || *child == candidate {
@@ -874,7 +873,9 @@ mod tests {
         let mut tree = DomTree::new();
         let document = tree.document_node();
         let html = tree.create_element("html", vec![]).expect("html allocated");
-        let replacement = tree.create_element("main", vec![]).expect("replacement allocated");
+        let replacement = tree
+            .create_element("main", vec![])
+            .expect("replacement allocated");
         let text = tree.create_text("invalid").expect("text allocated");
 
         tree.append_child(document, html).expect("html attached");
@@ -886,10 +887,7 @@ mod tests {
         assert_eq!(tree.parent(html), Ok(Some(document)));
         assert_eq!(tree.parent(text), Ok(None));
 
-        assert_eq!(
-            tree.replace_child(document, html, replacement),
-            Ok(html)
-        );
+        assert_eq!(tree.replace_child(document, html, replacement), Ok(html));
         assert_eq!(tree.children(document), Ok(&[replacement][..]));
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
