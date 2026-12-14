@@ -1085,6 +1085,8 @@ mod tests {
     fn invariant_audit_accepts_attached_and_detached_nodes_after_mutations() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
+        let root = tree.create_element("root", vec![]).expect("root is allocated");
+        tree.append_child(document, root).expect("root is attached");
         let first_parent = tree
             .create_element("first", vec![])
             .expect("first parent is allocated");
@@ -1101,7 +1103,7 @@ mod tests {
             .expect("comment is allocated");
 
         assert_eq!(tree.validate_invariants(), Ok(()));
-        tree.append_child(document, first_parent)
+        tree.append_child(root, first_parent)
             .expect("first parent is attached");
         tree.append_child(document, second_parent)
             .expect("second parent is attached");
@@ -1117,11 +1119,11 @@ mod tests {
             .expect("child moves to second parent");
         assert_eq!(tree.validate_invariants(), Ok(()));
 
-        tree.insert_child(document, 0, second_parent)
+        tree.insert_child(root, 0, second_parent)
             .expect("same-parent move reorders document children");
         assert_eq!(tree.validate_invariants(), Ok(()));
         assert_eq!(
-            tree.children(document),
+            tree.children(root),
             Ok(&[second_parent, first_parent][..])
         );
 
@@ -1296,6 +1298,8 @@ mod tests {
     fn arena_nodes_have_stable_ids_and_parent_relationships() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
+        let root = tree.create_element("root", vec![]).expect("root is allocated");
+        tree.append_child(document, root).expect("root is attached");
         let left = tree
             .create_element("left", vec![])
             .expect("left element is allocated");
@@ -1304,8 +1308,8 @@ mod tests {
             .expect("right element is allocated");
         let child = tree.create_text("child").expect("text is allocated");
 
-        tree.append_child(document, left).expect("left is attached");
-        tree.append_child(document, right)
+        tree.append_child(root, left).expect("left is attached");
+        tree.append_child(root, right)
             .expect("right is attached");
         tree.append_child(left, child).expect("child is attached");
 
@@ -1404,6 +1408,8 @@ mod tests {
     fn replace_child_accepts_detached_and_cross_parent_replacements() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
+        let root = tree.create_element("root", vec![]).expect("root is allocated");
+        tree.append_child(document, root).expect("root is attached");
         let first_parent = tree
             .create_element("first", vec![])
             .expect("first parent is allocated");
@@ -1420,9 +1426,9 @@ mod tests {
             .create_element("moved", vec![])
             .expect("moved replacement is allocated");
 
-        tree.append_child(document, first_parent)
+        tree.append_child(root, first_parent)
             .expect("first parent is attached");
-        tree.append_child(document, second_parent)
+        tree.append_child(root, second_parent)
             .expect("second parent is attached");
         tree.append_child(first_parent, old_child)
             .expect("old child is attached");
