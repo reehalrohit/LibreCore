@@ -407,6 +407,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
                 Token::EndTag { name } => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
                 }
                 Token::Comment { data } => {
                     let comment = tree.create_comment(data.clone())?;
@@ -619,6 +620,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                         open_elements.push(paragraph);
                     }
                     close_arena_element("p", &mut tree, document, &mut open_elements)?;
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
                 }
                 Token::EndTag { name } if name == "br" => {
                     insert_body_element(&mut tree, document, &mut open_elements, "br", &[])?;
@@ -1200,6 +1202,20 @@ mod tests {
             body.children()[0].kind(),
             NodeKind::Text { data } if data == "beforeafter"
         ));
+        let table = element_named(body, "table");
+        let tbody = element_named(table, "tbody");
+        let row = element_named(tbody, "tr");
+        let cell = element_named(row, "td");
+        assert_eq!(cell.text_content(), Some("inside".to_owned()));
+    }
+
+    #[test]
+    fn closing_a_fostered_element_restores_table_insertion_mode() {
+        let document = parse("<table><div>outside</div><tr><td>inside</td></tr></table>");
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        let fostered = element_named(body, "div");
+        assert_eq!(fostered.text_content(), Some("outside".to_owned()));
         let table = element_named(body, "table");
         let tbody = element_named(table, "tbody");
         let row = element_named(tbody, "tr");
