@@ -144,11 +144,7 @@ impl DomTree {
     }
 
     /// Appends data to a Text or Comment node.
-    pub fn append_character_data(
-        &mut self,
-        id: NodeId,
-        suffix: &str,
-    ) -> Result<(), DomError> {
+    pub fn append_character_data(&mut self, id: NodeId, suffix: &str) -> Result<(), DomError> {
         match &mut self.node_mut(id)?.kind {
             NodeKind::Text { data } | NodeKind::Comment { data } => {
                 data.push_str(suffix);
@@ -530,9 +526,7 @@ mod tests {
     fn arena_character_data_can_be_read_replaced_and_appended() {
         let mut tree = DomTree::new();
         let text = tree.create_text("first").expect("text is allocated");
-        let comment = tree
-            .create_comment("note")
-            .expect("comment is allocated");
+        let comment = tree.create_comment("note").expect("comment is allocated");
 
         assert_eq!(tree.character_data(text), Ok("first"));
         tree.append_character_data(text, " second")
