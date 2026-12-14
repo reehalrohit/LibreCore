@@ -511,6 +511,32 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
             },
             InsertionMode::InSelect => match token {
+                Token::StartTag { name, .. }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "table" | "tbody" | "tfoot" | "thead" | "tr" | "td" | "th"
+                    ) && select_has_table_ancestor(&tree, &open_elements)? =>
+                {
+                    if find_element_in_select_scope(&tree, &open_elements)? {
+                        close_arena_element("select", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                        reprocess = true;
+                    }
+                }
+                Token::EndTag { name }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "table" | "tbody" | "tfoot" | "thead" | "tr" | "td" | "th"
+                    ) && select_has_table_ancestor(&tree, &open_elements)? =>
+                {
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some()
+                        && find_element_in_select_scope(&tree, &open_elements)?
+                    {
+                        close_arena_element("select", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                        reprocess = true;
+                    }
+                }
                 Token::Text { data } => {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
                 }
@@ -805,7 +831,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         if matches!(mode, InsertionMode::BeforeHead | InsertionMode::InHead) {
             close_arena_element("head", &mut tree, document, &mut open_elements)?;
         }
-        ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
+        if body.is_none() {
+            ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
+        }
     }
     finish_arena_open_elements(&mut tree, document, &mut open_elements)?;
     tree.validate_invariants()?;
@@ -856,34 +884,38 @@ fn push_table_element(
     Ok(element)
 }
 
-fn select_insertion_mode(
+fn select_has_table_ancestor(
     tree: &DomTree,
     open_elements: &[NodeId],
-) -> Result<InsertionMode, DomError> {
+) -> Result<bool, DomError> {
     let Some(select_position) = open_elements
         .iter()
         .rposition(|node| matches!(tree.local_name(*node), Ok(name) if name == "select"))
     else {
-        return Ok(InsertionMode::InSelect);
+        return Ok(false);
     };
 
-    let mut inside_table = false;
     for node in open_elements[..select_position].iter().rev() {
         let name = tree.local_name(*node)?;
         if name == "table" {
-            inside_table = true;
-            break;
+            return Ok(true);
         }
         if name == "template" {
             break;
         }
     }
+    Ok(false)
+}
 
-    Ok(if inside_table {
-        InsertionMode::InSelectInTable
+fn select_insertion_mode(
+    tree: &DomTree,
+    open_elements: &[NodeId],
+) -> Result<InsertionMode, DomError> {
+    if select_has_table_ancestor(tree, open_elements)? {
+        Ok(InsertionMode::InSelectInTable)
     } else {
-        InsertionMode::InSelect
-    })
+        Ok(InsertionMode::InSelect)
+    }
 }
 
 fn find_element_in_select_scope(
