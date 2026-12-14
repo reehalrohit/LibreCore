@@ -69,6 +69,8 @@ pub enum DomError {
     InvalidNodeId,
     /// The requested parent-child relationship would create an invalid tree.
     HierarchyRequest,
+    /// A Document may contain only comments and at most one document element.
+    InvalidDocumentStructure,
     /// The specified node is not a child of the given parent.
     NotAChild,
     /// The document root cannot be removed from its tree.
