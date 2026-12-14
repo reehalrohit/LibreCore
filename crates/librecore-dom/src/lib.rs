@@ -35,6 +35,8 @@ impl Attribute {
 pub enum NodeKind {
     /// The document root.
     Document,
+    /// A detached container whose children are spliced into a destination during insertion.
+    DocumentFragment,
     /// A DocumentType node with its name and optional public/system identifiers.
     DocumentType {
         /// The doctype name.
@@ -140,7 +142,7 @@ fn append_descendant_text(node: &Node, output: &mut String) {
     for child in &node.children {
         match &child.kind {
             NodeKind::Text { data } => output.push_str(data),
-            NodeKind::Element { .. } | NodeKind::Document => {
+            NodeKind::Element { .. } | NodeKind::Document | NodeKind::DocumentFragment => {
                 append_descendant_text(child, output);
             }
             NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {}
@@ -148,59 +150,78 @@ fn append_descendant_text(node: &Node, output: &mut String) {
     }
 }
 
-fn validate_owned_document_insertion(
+fn validate_owned_document_sequence(
     children: &[Node],
-    candidate: &Node,
+    inserted: &[Node],
     insertion_index: usize,
     replaced_index: Option<usize>,
 ) -> Result<(), DomError> {
-    let Some(effective_index) = insertion_index.checked_sub(usize::from(
-        replaced_index.is_some_and(|replaced| replaced < insertion_index),
-    )) else {
-        return Err(DomError::InvalidDocumentStructure);
-    };
+    if insertion_index > children.len() {
+        return Err(DomError::IndexOutOfBounds);
+    }
 
-    let remaining: Vec<&Node> = children
+    let removed_before = usize::from(
+        replaced_index.is_some_and(|replaced| replaced < insertion_index),
+    );
+    let effective_index = insertion_index
+        .checked_sub(removed_before)
+        .ok_or(DomError::InvalidDocumentStructure)?;
+    let mut projected: Vec<&Node> = children
         .iter()
         .enumerate()
         .filter(|(index, _)| Some(*index) != replaced_index)
         .map(|(_, node)| node)
         .collect();
+    if effective_index > projected.len() {
+        return Err(DomError::IndexOutOfBounds);
+    }
+    projected.splice(effective_index..effective_index, inserted.iter());
 
-    let element_position = remaining
-        .iter()
-        .position(|node| matches!(&node.kind, NodeKind::Element { .. }));
-    let doctype_position = remaining
-        .iter()
-        .position(|node| matches!(&node.kind, NodeKind::DocumentType { .. }));
-
-    match &candidate.kind {
-        NodeKind::Comment { .. } => return Ok(()),
-        NodeKind::DocumentType { .. } => {
-            if doctype_position.is_some()
-                || element_position.is_some_and(|position| effective_index > position)
-            {
-                return Err(DomError::InvalidDocumentStructure);
+    let mut element_seen = false;
+    let mut doctype_seen = false;
+    let mut element_seen_before_doctype = false;
+    for node in projected {
+        match &node.kind {
+            NodeKind::Comment { .. } => {}
+            NodeKind::DocumentType { .. } if !doctype_seen && !element_seen => {
+                doctype_seen = true;
             }
-        }
-        NodeKind::Element { .. } => {
-            if element_position.is_some()
-                || doctype_position.is_some_and(|position| effective_index <= position)
-            {
-                return Err(DomError::InvalidDocumentStructure);
+            NodeKind::Element { .. } if !element_seen => {
+                element_seen = true;
             }
+            _ => return Err(DomError::InvalidDocumentStructure),
         }
-        _ => return Err(DomError::InvalidDocumentStructure),
     }
 
+    let _ = element_seen_before_doctype;
     Ok(())
 }
+
+fn validate_owned_fragment_children(children: &[Node]) -> Result<(), DomError> {
+    if children.iter().any(|child| {
+        matches!(
+            child.kind,
+            NodeKind::Document | NodeKind::DocumentType { .. } | NodeKind::DocumentFragment
+        )
+    }) {
+        return Err(DomError::HierarchyRequest);
+    }
+    Ok(())
+}
+
+
 
 impl Node {
     /// Creates an empty document node.
     #[must_use]
     pub fn document() -> Self {
         Self::new(NodeKind::Document)
+    }
+
+    /// Creates an empty DocumentFragment container.
+    #[must_use]
+    pub fn document_fragment() -> Self {
+        Self::new(NodeKind::DocumentFragment)
     }
 
     /// Creates an element node.
@@ -341,7 +362,7 @@ impl Node {
         match &self.kind {
             NodeKind::Document | NodeKind::DocumentType { .. } => None,
             NodeKind::Text { data } | NodeKind::Comment { data } => Some(data.clone()),
-            NodeKind::Element { .. } => {
+            NodeKind::Element { .. } | NodeKind::DocumentFragment => {
                 let mut content = String::new();
                 append_descendant_text(self, &mut content);
                 Some(content)
@@ -409,32 +430,34 @@ impl Node {
 
     /// Inserts a child before the given index. The index may equal the child count.
     pub fn insert_child(&mut self, index: usize, child: Node) -> Result<(), DomError> {
+        let is_container = matches!(
+            self.kind,
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment
+        );
+        if !is_container {
+            return Err(DomError::ChildrenNotAllowed);
+        }
+        if index > self.children.len() {
+            return Err(DomError::IndexOutOfBounds);
+        }
+
+        let inserted = if matches!(child.kind, NodeKind::DocumentFragment) {
+            child.children
+        } else {
+            vec![child]
+        };
+
         match self.kind {
             NodeKind::Document => {
-                if index > self.children.len() {
-                    return Err(DomError::IndexOutOfBounds);
-                }
-                validate_owned_document_insertion(&self.children, &child, index, None)?;
-                self.children.insert(index, child);
-                Ok(())
+                validate_owned_document_sequence(&self.children, &inserted, index, None)?;
             }
-            NodeKind::Element { .. } => {
-                if index > self.children.len() {
-                    return Err(DomError::IndexOutOfBounds);
-                }
-                if matches!(
-                    child.kind,
-                    NodeKind::Document | NodeKind::DocumentType { .. }
-                ) {
-                    return Err(DomError::HierarchyRequest);
-                }
-                self.children.insert(index, child);
-                Ok(())
+            NodeKind::Element { .. } | NodeKind::DocumentFragment => {
+                validate_owned_fragment_children(&inserted)?;
             }
-            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
-                Err(DomError::ChildrenNotAllowed)
-            }
+            _ => return Err(DomError::ChildrenNotAllowed),
         }
+        self.children.splice(index..index, inserted);
+        Ok(())
     }
 
     /// Replaces the child at the given index and returns the detached previous child.
@@ -446,30 +469,30 @@ impl Node {
             return Err(DomError::IndexOutOfBounds);
         }
 
+        let inserted = if matches!(child.kind, NodeKind::DocumentFragment) {
+            child.children
+        } else {
+            vec![child]
+        };
         match self.kind {
             NodeKind::Document => {
-                validate_owned_document_insertion(&self.children, &child, index, Some(index))?;
+                validate_owned_document_sequence(&self.children, &inserted, index, Some(index))?;
             }
-            NodeKind::Element { .. } => {
-                if matches!(
-                    &child.kind,
-                    NodeKind::Document | NodeKind::DocumentType { .. }
-                ) {
-                    return Err(DomError::HierarchyRequest);
-                }
+            NodeKind::Element { .. } | NodeKind::DocumentFragment => {
+                validate_owned_fragment_children(&inserted)?;
             }
-            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
-                return Err(DomError::ChildrenNotAllowed);
-            }
+            _ => return Err(DomError::ChildrenNotAllowed),
         }
 
-        Ok(std::mem::replace(&mut self.children[index], child))
+        let replaced = self.children.remove(index);
+        self.children.splice(index..index, inserted);
+        Ok(replaced)
     }
 
     /// Removes and returns the child at the given index.
     pub fn remove_child(&mut self, index: usize) -> Result<Node, DomError> {
         match self.kind {
-            NodeKind::Document | NodeKind::Element { .. } => {
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment => {
                 if index >= self.children.len() {
                     return Err(DomError::IndexOutOfBounds);
                 }
