@@ -108,6 +108,11 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     let comment = tree.create_comment(data.clone())?;
                     append_arena_node(&mut tree, document, &open_elements, comment)?;
                 }
+                Token::Text { data }
+                    if open_elements.last().copied().is_some_and(|current| current != head) =>
+                {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
                 }
