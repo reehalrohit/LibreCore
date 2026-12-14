@@ -31,5 +31,8 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Run WPT-derived tokenizer smoke subset
+        run: cargo test -p librecore-html --test wpt_smoke
+
       - name: Run tests
         run: cargo test --workspace
