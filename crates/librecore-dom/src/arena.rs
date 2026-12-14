@@ -127,10 +127,10 @@ impl DomTree {
                 return Err(DomError::InvariantViolation);
             }
 
+            let slot_number =
+                u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?;
             let Some(node) = slot.node.as_ref() else {
-                if slot.generation != u32::MAX
-                    && !free_slots.contains(&(slot_index as u32))
-                {
+                if slot.generation != u32::MAX && !free_slots.contains(&slot_number) {
                     return Err(DomError::InvariantViolation);
                 }
                 continue;
@@ -140,11 +140,9 @@ impl DomTree {
                 return Err(DomError::InvariantViolation);
             }
 
-            let slot_index =
-                u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?;
             let id = NodeId {
                 tree_id: self.tree_id,
-                slot: slot_index,
+                slot: slot_number,
                 generation: slot.generation,
             };
 
@@ -170,14 +168,14 @@ impl DomTree {
                 }
 
                 let child = self.node(*child_id)?;
-                if matches!(child.kind, NodeKind::Document) || child.parent != Some(id) {
+                if matches!(&child.kind, NodeKind::Document) || child.parent != Some(id) {
                     return Err(DomError::InvariantViolation);
                 }
             }
 
             if let Some(parent_id) = node.parent {
                 let parent = self.node(parent_id)?;
-                if !matches!(parent.kind, NodeKind::Document | NodeKind::Element { .. }) {
+                if !matches!(&parent.kind, NodeKind::Document | NodeKind::Element { .. }) {
                     return Err(DomError::InvariantViolation);
                 }
 
@@ -202,11 +200,9 @@ impl DomTree {
                 continue;
             }
 
-            let slot_index =
-                u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?;
             let start = NodeId {
                 tree_id: self.tree_id,
-                slot: slot_index,
+                slot: u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?,
                 generation: slot.generation,
             };
             let mut visited = HashSet::new();
@@ -851,8 +847,10 @@ mod tests {
             .expect("second parent is attached");
         tree.append_child(first_parent, child)
             .expect("child is attached");
-        tree.append_child(child, text_a).expect("first text is attached");
-        tree.append_child(child, text_b).expect("second text is attached");
+        tree.append_child(child, text_a)
+            .expect("first text is attached");
+        tree.append_child(child, text_b)
+            .expect("second text is attached");
         assert_eq!(tree.validate_invariants(), Ok(()));
 
         tree.append_child(second_parent, child)
@@ -885,9 +883,7 @@ mod tests {
             .expect("parent is attached");
         tree.append_child(parent, child).expect("child is attached");
 
-        tree.node_mut(child)
-            .expect("child is valid")
-            .parent = None;
+        tree.node_mut(child).expect("child is valid").parent = None;
 
         assert_eq!(
             tree.validate_invariants(),
@@ -930,9 +926,13 @@ mod tests {
             .expect("parent is attached");
         tree.append_child(parent, child).expect("child is attached");
 
-        tree.node_mut(parent)
-            .expect("parent is valid")
-            .parent = Some(child);
+        tree.remove_child(tree.document_node(), parent)
+            .expect("parent is detached from the document");
+        tree.node_mut(parent).expect("parent is valid").parent = Some(child);
+        tree.node_mut(child)
+            .expect("child is valid")
+            .children
+            .push(parent);
 
         assert_eq!(
             tree.validate_invariants(),
