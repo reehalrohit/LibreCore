@@ -711,7 +711,11 @@ mod tests {
             "<!doctype html><html lang='en'><body><p id='intro'>Hello <em>world</em>!</p></body></html>",
         );
 
-        assert_eq!(document.children().len(), 1);
+        assert_eq!(document.children().len(), 2);
+        assert!(matches!(
+            document.children()[0].kind(),
+            NodeKind::DocumentType { name, .. } if name == "html"
+        ));
         let html = html_element(&document);
         let NodeKind::Element { attributes, .. } = html.kind() else {
             panic!("expected html element");
