@@ -1160,9 +1160,8 @@ mod tests {
 
     #[test]
     fn a_new_table_start_tag_closes_and_reprocesses_the_previous_table() {
-        let document = parse(
-            "<table><tr><td>first</td></tr><table><tr><td>second</td></tr></table>",
-        );
+        let document =
+            parse("<table><tr><td>first</td></tr><table><tr><td>second</td></tr></table>");
         let body = body_element(&document);
         let tables: Vec<_> = body
             .children()
@@ -1170,14 +1169,10 @@ mod tests {
             .filter(|node| matches!(node.kind(), NodeKind::Element { local_name, .. } if local_name == "table"))
             .collect();
         assert_eq!(tables.len(), 2);
-        let first_cell = element_named(
-            element_named(element_named(tables[0], "tbody"), "tr"),
-            "td",
-        );
-        let second_cell = element_named(
-            element_named(element_named(tables[1], "tbody"), "tr"),
-            "td",
-        );
+        let first_cell =
+            element_named(element_named(element_named(tables[0], "tbody"), "tr"), "td");
+        let second_cell =
+            element_named(element_named(element_named(tables[1], "tbody"), "tr"), "td");
         assert_eq!(first_cell.text_content(), Some("first".to_owned()));
         assert_eq!(second_cell.text_content(), Some("second".to_owned()));
     }
