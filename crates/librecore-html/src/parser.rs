@@ -884,10 +884,7 @@ fn push_table_element(
     Ok(element)
 }
 
-fn select_has_table_ancestor(
-    tree: &DomTree,
-    open_elements: &[NodeId],
-) -> Result<bool, DomError> {
+fn select_has_table_ancestor(tree: &DomTree, open_elements: &[NodeId]) -> Result<bool, DomError> {
     let Some(select_position) = open_elements
         .iter()
         .rposition(|node| matches!(tree.local_name(*node), Ok(name) if name == "select"))
