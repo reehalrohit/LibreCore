@@ -235,8 +235,8 @@ fn wpt_fixture_script_and_title_remain_in_head_after_unrelated_end_tag() {
 
 #[test]
 fn wpt_fixture_implicit_table_sections_build_nested_cells() {
-    let tree = parse_to_dom_tree("<b><table><td><i></table>")
-        .expect("WPT malformed table fixture parses");
+    let tree =
+        parse_to_dom_tree("<b><table><td><i></table>").expect("WPT malformed table fixture parses");
     tree.validate_invariants()
         .expect("table recovery preserves DOM invariants");
 
