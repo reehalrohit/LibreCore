@@ -535,13 +535,19 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
         cursor += 1;
     }
 
-    if cursor == digits_start || characters.get(cursor) != Some(&';') {
+    if cursor == digits_start {
         return None;
     }
 
     let digits: String = characters[digits_start..cursor].iter().collect();
     let code_point = u32::from_str_radix(&digits, radix).ok()?;
-    Some((decode_numeric_code_point(code_point), cursor + 1))
+    // HTML permits a missing semicolon after a numeric character reference.
+    let next_cursor = if characters.get(cursor) == Some(&';') {
+        cursor + 1
+    } else {
+        cursor
+    };
+    Some((decode_numeric_code_point(code_point), next_cursor))
 }
 
 /// Applies the HTML numeric-character-reference replacement rules.
@@ -990,12 +996,49 @@ mod tests {
     }
 
     #[test]
-    fn leaves_unknown_or_unterminated_references_unchanged() {
+    fn preserves_unknown_and_incomplete_numeric_references() {
         assert_eq!(
-            tokenize("&unknown; &#12 &amp"),
+            tokenize("&unknown; &#x; &amp"),
             vec![
                 Token::Text {
-                    data: "&unknown; &#12 &amp".to_owned()
+                    data: "&unknown; &#x; &amp".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_numeric_references_without_semicolons() {
+        assert_eq!(
+            tokenize("decimal &#65 and hexadecimal &#x41!"),
+            vec![
+                Token::Text {
+                    data: "decimal A and hexadecimal A!".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_numeric_references_without_semicolons_in_attributes() {
+        assert_eq!(
+            tokenize("<a value=&#65 other=&#x42>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![
+                        Attribute {
+                            name: "value".to_owned(),
+                            value: Some("A".to_owned())
+                        },
+                        Attribute {
+                            name: "other".to_owned(),
+                            value: Some("B".to_owned())
+                        }
+                    ],
+                    self_closing: false
                 },
                 Token::Eof
             ]
