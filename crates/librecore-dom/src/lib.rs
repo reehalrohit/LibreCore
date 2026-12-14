@@ -188,9 +188,15 @@ mod tests {
     #[test]
     fn children_can_be_inserted_and_removed_by_index() {
         let mut parent = Node::element("div", vec![]);
-        parent.append_child(Node::text("first")).expect("append works");
-        parent.insert_child(0, Node::text("zero")).expect("insert works");
-        parent.insert_child(2, Node::text("last")).expect("insert at end works");
+        parent
+            .append_child(Node::text("first"))
+            .expect("append works");
+        parent
+            .insert_child(0, Node::text("zero"))
+            .expect("insert works");
+        parent
+            .insert_child(2, Node::text("last"))
+            .expect("insert at end works");
 
         assert_eq!(parent.children().len(), 3);
         assert_eq!(parent.remove_child(1), Ok(Node::text("first")));
@@ -200,7 +206,10 @@ mod tests {
     #[test]
     fn invalid_child_indices_are_rejected_without_mutation() {
         let mut parent = Node::document();
-        assert_eq!(parent.insert_child(1, Node::text("x")), Err(DomError::IndexOutOfBounds));
+        assert_eq!(
+            parent.insert_child(1, Node::text("x")),
+            Err(DomError::IndexOutOfBounds)
+        );
         assert_eq!(parent.remove_child(0), Err(DomError::IndexOutOfBounds));
         assert!(parent.children().is_empty());
     }
