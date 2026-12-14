@@ -1170,8 +1170,14 @@ mod tests {
             .expect("fragment accepts italic");
 
         assert_eq!(tree.replace_child(parent, old, fragment), Ok(old));
-        assert_eq!(tree.children(parent), Ok(&[before, bold, italic, after][..]));
-        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert_eq!(
+            tree.children(parent),
+            Ok(&[before, bold, italic, after][..])
+        );
+        assert!(tree
+            .children(fragment)
+            .expect("fragment remains live")
+            .is_empty());
         assert_eq!(tree.parent(old), Ok(None));
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
