@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Initial, deliberately small WPT-derived smoke integration.
+//!
+//! Inputs are selected from the tree-construction fixture at:
+//! https://github.com/web-platform-tests/wpt/blob/8adb609c3585f9bc439c437d771f60ba8ed5cde7/html/syntax/parsing/resources/tests1.dat
+//!
+//! This checks tokenizer output for fixture inputs and verifies that parsing produces a valid
+//! arena. It does not yet compare complete DOM serializations against the WPT expected trees.
+
+use librecore_dom::NodeKind;
+use librecore_html::{parse_to_dom_tree, tokenize, Token};
+
+#[test]
+fn wpt_fixture_text_only_input_tokenizes_and_builds_a_valid_document() {
+    assert_eq!(
+        tokenize("Test"),
+        vec![
+            Token::Text {
+                data: "Test".to_owned()
+            },
+            Token::Eof
+        ]
+    );
+
+    let tree = parse_to_dom_tree("Test").expect("WPT fixture input parses");
+    tree.validate_invariants()
+        .expect("parser output maintains DOM invariants");
+    let html = tree.children(tree.document_node()).expect("Document is valid")[0];
+    assert_eq!(tree.local_name(html), Ok("html"));
+}
+
+#[test]
+fn wpt_fixture_repeated_paragraph_input_keeps_tokens_in_source_order() {
+    assert_eq!(
+        tokenize("<p>One<p>Two"),
+        vec![
+            Token::StartTag {
+                name: "p".to_owned(),
+                attributes: vec![],
+                self_closing: false
+            },
+            Token::Text {
+                data: "One".to_owned()
+            },
+            Token::StartTag {
+                name: "p".to_owned(),
+                attributes: vec![],
+                self_closing: false
+            },
+            Token::Text {
+                data: "Two".to_owned()
+            },
+            Token::Eof
+        ]
+    );
+
+    let tree = parse_to_dom_tree("<p>One<p>Two").expect("WPT fixture input parses");
+    tree.validate_invariants()
+        .expect("parser output maintains DOM invariants");
+    let html = tree.children(tree.document_node()).expect("Document is valid")[0];
+    let paragraphs = tree.children(html).expect("html element is valid");
+    assert_eq!(paragraphs.len(), 2);
+    assert_eq!(tree.local_name(paragraphs[0]), Ok("p"));
+    assert_eq!(tree.local_name(paragraphs[1]), Ok("p"));
+}
+
+#[test]
+fn wpt_fixture_line_break_input_emits_void_element_tokens() {
+    assert_eq!(
+        tokenize("Line1<br>Line2<br>Line3<br>Line4"),
+        vec![
+            Token::Text {
+                data: "Line1".to_owned()
+            },
+            Token::StartTag {
+                name: "br".to_owned(),
+                attributes: vec![],
+                self_closing: false
+            },
+            Token::Text {
+                data: "Line2".to_owned()
+            },
+            Token::StartTag {
+                name: "br".to_owned(),
+                attributes: vec![],
+                self_closing: false
+            },
+            Token::Text {
+                data: "Line3".to_owned()
+            },
+            Token::StartTag {
+                name: "br".to_owned(),
+                attributes: vec![],
+                self_closing: false
+            },
+            Token::Text {
+                data: "Line4".to_owned()
+            },
+            Token::Eof
+        ]
+    );
+
+    let tree = parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4")
+        .expect("WPT fixture input parses");
+    tree.validate_invariants()
+        .expect("parser output maintains DOM invariants");
+}
+
+#[test]
+fn wpt_fixture_doctype_token_is_retained_by_tokenizer() {
+    assert_eq!(
+        tokenize("<!DOCTYPE html>"),
+        vec![
+            Token::Doctype {
+                name: "html".to_owned()
+            },
+            Token::Eof
+        ]
+    );
+}
+
+#[test]
+fn wpt_fixture_parser_output_has_exactly_one_document_element() {
+    let tree =
+        parse_to_dom_tree("<html><p>text</p></html>").expect("WPT fixture input parses");
+    let document_children = tree
+        .children(tree.document_node())
+        .expect("Document is valid");
+    assert_eq!(document_children.len(), 1);
+    assert!(matches!(
+        tree.node_kind(document_children[0]),
+        Ok(NodeKind::Element { local_name, .. }) if local_name == "html"
+    ));
+    tree.validate_invariants()
+        .expect("parser output maintains DOM invariants");
+}
