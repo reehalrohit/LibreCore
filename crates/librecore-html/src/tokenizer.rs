@@ -79,7 +79,7 @@ fn special_state_for_tag(name: &str) -> Option<TokenizerState> {
 pub fn tokenize(input: &str) -> Vec<Token> {
     let characters: Vec<char> = input
         .chars()
-        .map(|character| if character == '\\0' { '\\u{fffd}' } else { character })
+        .map(|character| if character == '\0' { '\u{fffd}' } else { character })
         .collect();
     let mut cursor = 0;
     let mut tokens = Vec::new();
@@ -626,6 +626,51 @@ fn skip_until_tag_end(characters: &[char], cursor: &mut usize) {
 #[cfg(test)]
 mod tests {
     use super::{tokenize, Attribute, Token};
+
+    #[test]
+    fn explicit_character_data_states_preserve_rawtext_and_script_data() {
+        assert_eq!(
+            tokenize("<style>a &amp; b</style><script>if (a < b) x()</script><xmp><b>raw</b></xmp>"),
+            vec![
+                Token::StartTag { name: "style".to_owned(), attributes: vec![], self_closing: false },
+                Token::Text { data: "a &amp; b".to_owned() },
+                Token::EndTag { name: "style".to_owned() },
+                Token::StartTag { name: "script".to_owned(), attributes: vec![], self_closing: false },
+                Token::Text { data: "if (a < b) x()".to_owned() },
+                Token::EndTag { name: "script".to_owned() },
+                Token::StartTag { name: "xmp".to_owned(), attributes: vec![], self_closing: false },
+                Token::Text { data: "<b>raw</b>".to_owned() },
+                Token::EndTag { name: "xmp".to_owned() },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn rcdata_decodes_references_but_only_closes_on_appropriate_end_tag() {
+        assert_eq!(
+            tokenize("<title>one &amp; </titlex> two</title>tail"),
+            vec![
+                Token::StartTag { name: "title".to_owned(), attributes: vec![], self_closing: false },
+                Token::Text { data: "one & </titlex> two".to_owned() },
+                Token::EndTag { name: "title".to_owned() },
+                Token::Text { data: "tail".to_owned() },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn plaintext_consumes_all_remaining_markup_as_literal_text() {
+        assert_eq!(
+            tokenize("<plaintext>&amp;<b>not markup</b></plaintext>"),
+            vec![
+                Token::StartTag { name: "plaintext".to_owned(), attributes: vec![], self_closing: false },
+                Token::Text { data: "&amp;<b>not markup</b></plaintext>".to_owned() },
+                Token::Eof,
+            ]
+        );
+    }
 
     #[test]
     fn tokenizes_doctype_tags_text_and_end_of_file() {
