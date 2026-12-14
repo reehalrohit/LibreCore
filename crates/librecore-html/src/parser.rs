@@ -49,6 +49,9 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
                 if name == "li" {
                     close_element("li", &mut document, &mut open_elements);
                 }
+                if matches!(name.as_str(), "dt" | "dd") {
+                    close_open_definition_item(&mut document, &mut open_elements);
+                }
 
                 let mut seen_names = HashSet::new();
                 let dom_attributes = attributes
@@ -137,6 +140,19 @@ fn close_element(name: &str, document: &mut Node, open_elements: &mut Vec<Node>)
 fn finish_open_elements(document: &mut Node, open_elements: &mut Vec<Node>) {
     while let Some(node) = open_elements.pop() {
         append_node(document, open_elements, node);
+    }
+}
+
+fn close_open_definition_item(document: &mut Node, open_elements: &mut Vec<Node>) {
+    let name = open_elements.iter().rev().find_map(|node| match node.kind() {
+        NodeKind::Element { local_name, .. } if matches!(local_name.as_str(), "dt" | "dd") => {
+            Some(local_name.clone())
+        }
+        _ => None,
+    });
+
+    if let Some(name) = name {
+        close_element(&name, document, open_elements);
     }
 }
 
@@ -358,6 +374,33 @@ mod tests {
                 data: "second".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn new_definition_terms_and_descriptions_close_the_previous_item() {
+        let document = parse("<dl><dt>term<dd>definition<dt>next</dl>");
+
+        assert_eq!(document.children().len(), 1);
+        let definition_list = &document.children()[0];
+        assert_eq!(element_name(definition_list), Some("dl"));
+        assert_eq!(definition_list.children().len(), 3);
+        assert_eq!(element_name(&definition_list.children()[0]), Some("dt"));
+        assert_eq!(element_name(&definition_list.children()[1]), Some("dd"));
+        assert_eq!(element_name(&definition_list.children()[2]), Some("dt"));
+    }
+
+    #[test]
+    fn definition_item_closure_preserves_nested_descendants() {
+        let document = parse("<dl><dt><strong>term<dd>definition</dl>");
+        let definition_list = &document.children()[0];
+
+        assert_eq!(definition_list.children().len(), 2);
+        assert_eq!(element_name(&definition_list.children()[0]), Some("dt"));
+        assert_eq!(
+            element_name(&definition_list.children()[0].children()[0]),
+            Some("strong")
+        );
+        assert_eq!(element_name(&definition_list.children()[1]), Some("dd"));
     }
 
     #[test]
