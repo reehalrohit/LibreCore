@@ -189,11 +189,7 @@ fn consume_special_text(
 }
 
 /// Checks for a matching end tag with a valid name boundary.
-fn is_appropriate_special_end_tag(
-    characters: &[char],
-    cursor: usize,
-    tag_name: &str,
-) -> bool {
+fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: &str) -> bool {
     if characters.get(cursor) != Some(&'<')
         || characters.get(cursor + 1) != Some(&'/')
         || !starts_with_ascii_case_insensitive(characters, cursor + 2, tag_name)
@@ -202,9 +198,9 @@ fn is_appropriate_special_end_tag(
     }
 
     let name_end = cursor + 2 + tag_name.chars().count();
-    characters.get(name_end).is_some_and(|character| {
-        character.is_ascii_whitespace() || matches!(character, '>' | '/')
-    })
+    characters
+        .get(name_end)
+        .is_some_and(|character| character.is_ascii_whitespace() || matches!(character, '>' | '/'))
 }
 
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
