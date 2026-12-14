@@ -357,7 +357,10 @@ fn serialize_document(tree: &DomTree) -> String {
 
 fn serialize_wpt_node(tree: &DomTree, id: NodeId, depth: usize, output: &mut String) {
     let indentation = "  ".repeat(depth);
-    match tree.node_kind(id).expect("WPT fixture node identifier is valid") {
+    match tree
+        .node_kind(id)
+        .expect("WPT fixture node identifier is valid")
+    {
         NodeKind::DocumentType { name, .. } => {
             output.push_str(&format!("{indentation}<!DOCTYPE {name}>\n"));
         }
@@ -406,4 +409,3 @@ fn pinned_wpt_tree_construction_subset_matches_expected_document_trees() {
         );
     }
 }
-
