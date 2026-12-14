@@ -160,9 +160,8 @@ fn validate_owned_document_sequence(
         return Err(DomError::IndexOutOfBounds);
     }
 
-    let removed_before = usize::from(
-        replaced_index.is_some_and(|replaced| replaced < insertion_index),
-    );
+    let removed_before =
+        usize::from(replaced_index.is_some_and(|replaced| replaced < insertion_index));
     let effective_index = insertion_index
         .checked_sub(removed_before)
         .ok_or(DomError::InvalidDocumentStructure)?;
@@ -568,9 +567,17 @@ mod tests {
             .expect("valid fragment contents satisfy Document constraints");
 
         assert_eq!(document.children().len(), 3);
-        assert!(matches!(document.children()[0].kind(), NodeKind::Comment { .. }));
-        assert!(matches!(document.children()[1].kind(), NodeKind::Element { local_name, .. } if local_name == "html"));
-        assert!(matches!(document.children()[2].kind(), NodeKind::Comment { .. }));
+        assert!(matches!(
+            document.children()[0].kind(),
+            NodeKind::Comment { .. }
+        ));
+        assert!(
+            matches!(document.children()[1].kind(), NodeKind::Element { local_name, .. } if local_name == "html")
+        );
+        assert!(matches!(
+            document.children()[2].kind(),
+            NodeKind::Comment { .. }
+        ));
     }
 
     #[test]
@@ -618,8 +625,12 @@ mod tests {
         assert!(matches!(replaced.kind(), NodeKind::Text { data } if data == "old"));
         assert_eq!(parent.children().len(), 4);
         assert!(matches!(parent.children()[0].kind(), NodeKind::Text { data } if data == "before"));
-        assert!(matches!(parent.children()[1].kind(), NodeKind::Element { local_name, .. } if local_name == "b"));
-        assert!(matches!(parent.children()[2].kind(), NodeKind::Element { local_name, .. } if local_name == "i"));
+        assert!(
+            matches!(parent.children()[1].kind(), NodeKind::Element { local_name, .. } if local_name == "b")
+        );
+        assert!(
+            matches!(parent.children()[2].kind(), NodeKind::Element { local_name, .. } if local_name == "i")
+        );
         assert!(matches!(parent.children()[3].kind(), NodeKind::Text { data } if data == "after"));
     }
 
