@@ -483,11 +483,7 @@ impl DomTree {
         }
 
         self.node(old_child)?;
-        if !self
-            .children(parent)?
-            .iter()
-            .any(|candidate| *candidate == old_child)
-        {
+        if !self.children(parent)?.contains(&old_child) {
             return Err(DomError::NotAChild);
         }
 
