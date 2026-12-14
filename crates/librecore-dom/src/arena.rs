@@ -1163,7 +1163,10 @@ mod tests {
             tree.append_child(fragment, document),
             Err(DomError::HierarchyRequest)
         );
-        assert!(tree.children(fragment).expect("fragment is valid").is_empty());
+        assert!(tree
+            .children(fragment)
+            .expect("fragment is valid")
+            .is_empty());
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
 
@@ -1174,7 +1177,9 @@ mod tests {
         let fragment = tree
             .create_document_fragment()
             .expect("DocumentFragment allocated");
-        let first = tree.create_element("html", vec![]).expect("first allocated");
+        let first = tree
+            .create_element("html", vec![])
+            .expect("first allocated");
         let second = tree
             .create_element("second", vec![])
             .expect("second allocated");
@@ -1187,7 +1192,10 @@ mod tests {
             tree.append_child(document, fragment),
             Err(DomError::InvalidDocumentStructure)
         );
-        assert!(tree.children(document).expect("Document is valid").is_empty());
+        assert!(tree
+            .children(document)
+            .expect("Document is valid")
+            .is_empty());
         assert_eq!(tree.children(fragment), Ok(&[first, second][..]));
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
@@ -1200,7 +1208,8 @@ mod tests {
             .create_document_type("html", None, None)
             .expect("doctype allocated");
         let old = tree.create_element("old", vec![]).expect("old allocated");
-        tree.append_child(document, doctype).expect("doctype attached");
+        tree.append_child(document, doctype)
+            .expect("doctype attached");
         tree.append_child(document, old).expect("old root attached");
         let fragment = tree
             .create_document_fragment()
@@ -1220,8 +1229,14 @@ mod tests {
             .expect("last comment added");
 
         assert_eq!(tree.replace_child(document, old, fragment), Ok(old));
-        assert_eq!(tree.children(document), Ok(&[doctype, before, html, after][..]));
-        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert_eq!(
+            tree.children(document),
+            Ok(&[doctype, before, html, after][..])
+        );
+        assert!(tree
+            .children(fragment)
+            .expect("fragment remains live")
+            .is_empty());
         assert_eq!(tree.parent(old), Ok(None));
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
