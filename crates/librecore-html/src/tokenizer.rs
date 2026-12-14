@@ -503,7 +503,7 @@ mod tests {
             tokenize("A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos; &nbsp;"),
             vec![
                 Token::Text {
-                    data: "A & B <C> \"D\" 'E' \\u{00a0}".to_owned()
+                    data: "A & B <C> \"D\" 'E' \u{00a0}".to_owned()
                 },
                 Token::Eof
             ]
@@ -542,7 +542,7 @@ mod tests {
             tokenize("&#0; &#xD800; &#x110000;"),
             vec![
                 Token::Text {
-                    data: "\\u{fffd} \\u{fffd} \\u{fffd}".to_owned()
+                    data: "\u{fffd} \u{fffd} \u{fffd}".to_owned()
                 },
                 Token::Eof
             ]
