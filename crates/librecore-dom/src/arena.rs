@@ -1216,10 +1216,7 @@ mod tests {
             tree.replace_child(parent, replacement, replacement),
             Ok(replacement)
         );
-        assert_eq!(
-            tree.children(parent),
-            Ok(&[before, replacement, after][..])
-        );
+        assert_eq!(tree.children(parent), Ok(&[before, replacement, after][..]));
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
 
