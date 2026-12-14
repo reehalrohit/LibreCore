@@ -498,10 +498,7 @@ mod tests {
             document.replace_child(0, Node::text("invalid")),
             Err(DomError::InvalidDocumentStructure)
         );
-        assert_eq!(
-            document.children(),
-            &[Node::element("html", vec![])]
-        );
+        assert_eq!(document.children(), &[Node::element("html", vec![])]);
 
         let old = document
             .replace_child(0, Node::element("main", vec![]))
