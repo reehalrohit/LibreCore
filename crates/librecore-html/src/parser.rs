@@ -66,7 +66,8 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut body: Option<NodeId> = None;
     let mut mode = InsertionMode::BeforeHead;
     let mut index = 0usize;
-    let mut leading_document_comments = 0usize;
+    let mut document_prefix_children = 0usize;
+    let mut doctype_inserted = false;
     let mut reached_eof = false;
 
     while index < tokens.len() && !reached_eof {
@@ -75,11 +76,17 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
 
         match mode {
             InsertionMode::BeforeHead => match token {
+                Token::Doctype { name } if !doctype_inserted => {
+                    let doctype = tree.create_document_type(name.clone(), None, None)?;
+                    tree.insert_child(document, document_prefix_children, doctype)?;
+                    document_prefix_children += 1;
+                    doctype_inserted = true;
+                }
                 Token::Doctype { .. } => {}
                 Token::Comment { data } => {
                     let comment = tree.create_comment(data.clone())?;
-                    tree.insert_child(document, leading_document_comments, comment)?;
-                    leading_document_comments += 1;
+                    tree.insert_child(document, document_prefix_children, comment)?;
+                    document_prefix_children += 1;
                 }
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {}
                 Token::StartTag {
