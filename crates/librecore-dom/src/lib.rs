@@ -488,6 +488,29 @@ mod tests {
     }
 
     #[test]
+    fn owned_child_replacement_is_validated_and_returns_old_child() {
+        let mut document = Node::document();
+        document
+            .append_child(Node::element("html", vec![]))
+            .expect("document element is attached");
+
+        assert_eq!(
+            document.replace_child(0, Node::text("invalid")),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(
+            document.children(),
+            &[Node::element("html", vec![])]
+        );
+
+        let old = document
+            .replace_child(0, Node::element("main", vec![]))
+            .expect("document element can be replaced");
+        assert_eq!(old, Node::element("html", vec![]));
+        assert_eq!(document.children(), &[Node::element("main", vec![])]);
+    }
+
+    #[test]
     fn element_attributes_can_be_read_set_and_removed() {
         let mut element = Node::element(
             "input",
