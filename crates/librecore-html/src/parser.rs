@@ -635,6 +635,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::EndTag { name } => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
                 }
                 Token::Comment { data } => {
                     let comment = tree.create_comment(data.clone())?;
