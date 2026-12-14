@@ -77,6 +77,8 @@ pub fn tokenize(input: &str) -> Vec<Token> {
             tokens.push(parse_comment(&characters, &mut cursor));
         } else if is_doctype_start(&characters, cursor) {
             tokens.push(parse_doctype(&characters, &mut cursor));
+        } else if is_bogus_comment_start(&characters, cursor) {
+            tokens.push(parse_bogus_comment(&characters, &mut cursor));
         } else if is_end_tag_start(&characters, cursor) {
             tokens.push(parse_end_tag(&characters, &mut cursor));
         } else if is_start_tag_start(&characters, cursor) {
@@ -143,6 +145,14 @@ fn is_end_tag_start(characters: &[char], cursor: usize) -> bool {
         && characters
             .get(cursor + 2)
             .is_some_and(|character| character.is_ascii_alphabetic())
+}
+
+fn is_bogus_comment_start(characters: &[char], cursor: usize) -> bool {
+    characters.get(cursor) == Some(&'<')
+        && (characters.get(cursor + 1) == Some(&'?')
+            || (characters.get(cursor + 1) == Some(&'!')
+                && !starts_with_ascii_case_insensitive(characters, cursor, "<!--")
+                && !is_doctype_start(characters, cursor)))
 }
 
 fn is_doctype_start(characters: &[char], cursor: usize) -> bool {
@@ -224,7 +234,7 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
         .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '>' | '/'))
 }
 
-fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
+truefn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 4;
 
     // The comment-start states have two abrupt-empty-comment exits.
@@ -1068,12 +1078,34 @@ mod tests {
     }
 
     #[test]
-    fn does_not_treat_a_doctype_prefix_without_a_boundary_as_a_declaration() {
+    fn malformed_markup_declarations_enter_bogus_comment_state() {
         assert_eq!(
-            tokenize("<!doctypefoo>"),
+            tokenize("<!doctypefoo><?processing instruction?><![CDATA[raw]]>"),
+            vec![
+                Token::Comment {
+                    data: "doctypefoo".to_owned()
+                },
+                Token::Comment {
+                    data: "?processing instruction?".to_owned()
+                },
+                Token::Comment {
+                    data: "[CDATA[raw]]".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn unterminated_bogus_comment_consumes_remaining_input() {
+        assert_eq!(
+            tokenize("before <?unfinished"),
             vec![
                 Token::Text {
-                    data: "<!doctypefoo>".to_owned()
+                    data: "before ".to_owned()
+                },
+                Token::Comment {
+                    data: "?unfinished".to_owned()
                 },
                 Token::Eof
             ]
