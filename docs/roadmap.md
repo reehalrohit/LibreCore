@@ -16,6 +16,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Limited, semicolon-terminated named and numeric character-reference decoding.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [x] Introduce explicit top-level Data, RCDATA, RAWTEXT, Script Data and Plaintext dispatch states with focused regression tests.
+- [x] Expand curated semicolon-terminated named character references and test attribute ambiguity for legacy semicolonless names.
 - [ ] Complete the WHATWG HTML tokenizer state machine, including script escaped/double-escaped states, tag/comment/doctype substates and the full named-reference table.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
 - [x] Limited paragraph auto-closure before selected block-level start tags.
@@ -39,8 +40,9 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Use `DomTree` as the single HTML tree builder; retain owned `Node` parse APIs as compatibility snapshot adapters.
 - [ ] Complete DOM hierarchy constraints and a standards-oriented mutation model.
 - [x] Add a project-owned malformed-input regression corpus that checks parser termination and DOM invariants.
+- [x] Add focused recovery for unmatched paragraph and break end tags, heading closure, nested list-item scope, and unrelated end tags in the head.
 - [ ] Comprehensive parser error-recovery tests with expected tree and parse-error outcomes across the WHATWG cases.
-- [x] Initial WPT-derived tokenizer smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7` and run as a dedicated CI step.
+- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with six fixture cases run as a dedicated CI step.
 - [ ] Full WPT harness, expected-DOM comparison and broad tokenizer/tree-construction corpus.
 
 ## Phase 2 — CSS and layout
