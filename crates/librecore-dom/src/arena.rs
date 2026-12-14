@@ -464,6 +464,60 @@ impl DomTree {
         Ok(child)
     }
 
+    /// Replaces a direct child with another node and returns the detached old child.
+    ///
+    /// The new child is moved from its existing parent when necessary. Replacing a node with
+    /// itself is a no-op. Ancestor insertion and Document-as-child requests are rejected before
+    /// the existing child is removed.
+    pub fn replace_child(
+        &mut self,
+        parent: NodeId,
+        old_child: NodeId,
+        new_child: NodeId,
+    ) -> Result<NodeId, DomError> {
+        match &self.node(parent)?.kind {
+            NodeKind::Document | NodeKind::Element { .. } => {}
+            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+                return Err(DomError::ChildrenNotAllowed);
+            }
+        }
+
+        self.node(old_child)?;
+        if !self
+            .children(parent)?
+            .iter()
+            .any(|candidate| *candidate == old_child)
+        {
+            return Err(DomError::NotAChild);
+        }
+
+        self.node(new_child)?;
+        if old_child == new_child {
+            return Ok(old_child);
+        }
+        if matches!(&self.node(new_child)?.kind, NodeKind::Document) {
+            return Err(DomError::HierarchyRequest);
+        }
+
+        let mut ancestor = Some(parent);
+        while let Some(candidate) = ancestor {
+            if candidate == new_child {
+                return Err(DomError::HierarchyRequest);
+            }
+            ancestor = self.parent(candidate)?;
+        }
+
+        let index = self
+            .children(parent)?
+            .iter()
+            .position(|candidate| *candidate == old_child)
+            .ok_or(DomError::NotAChild)?;
+
+        self.remove_child(parent, old_child)?;
+        self.insert_child(parent, index, new_child)?;
+        Ok(old_child)
+    }
+
     /// Destroys a detached subtree or removes and destroys an attached subtree.
     ///
     /// Every identifier in the subtree becomes invalid. Reused slots receive a new generation,
@@ -1082,6 +1136,133 @@ mod tests {
             .expect("third moves to the first position");
 
         assert_eq!(tree.children(parent), Ok(&[third, first, second][..]));
+    }
+
+    #[test]
+    fn replace_child_accepts_detached_and_cross_parent_replacements() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let first_parent = tree
+            .create_element("first", vec![])
+            .expect("first parent is allocated");
+        let second_parent = tree
+            .create_element("second", vec![])
+            .expect("second parent is allocated");
+        let old_child = tree
+            .create_element("old", vec![])
+            .expect("old child is allocated");
+        let detached = tree
+            .create_element("detached", vec![])
+            .expect("replacement is allocated");
+        let moved = tree
+            .create_element("moved", vec![])
+            .expect("moved replacement is allocated");
+
+        tree.append_child(document, first_parent)
+            .expect("first parent is attached");
+        tree.append_child(document, second_parent)
+            .expect("second parent is attached");
+        tree.append_child(first_parent, old_child)
+            .expect("old child is attached");
+        tree.append_child(second_parent, moved)
+            .expect("moved node is attached");
+
+        assert_eq!(
+            tree.replace_child(first_parent, old_child, detached),
+            Ok(old_child)
+        );
+        assert_eq!(tree.parent(old_child), Ok(None));
+        assert_eq!(tree.parent(detached), Ok(Some(first_parent)));
+
+        assert_eq!(
+            tree.replace_child(first_parent, detached, moved),
+            Ok(detached)
+        );
+        assert_eq!(tree.parent(detached), Ok(None));
+        assert_eq!(tree.parent(moved), Ok(Some(first_parent)));
+        assert!(tree.children(second_parent).expect("second is valid").is_empty());
+        assert_eq!(
+            tree.children(first_parent),
+            Ok(&[moved][..])
+        );
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn replace_child_handles_same_parent_siblings_and_self_replacement() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let before = tree.create_text("before").expect("before is allocated");
+        let old = tree.create_text("old").expect("old is allocated");
+        let replacement = tree
+            .create_text("replacement")
+            .expect("replacement is allocated");
+        let after = tree.create_text("after").expect("after is allocated");
+
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        for child in [before, old, replacement, after] {
+            tree.append_child(parent, child).expect("child is attached");
+        }
+
+        assert_eq!(tree.replace_child(parent, old, replacement), Ok(old));
+        assert_eq!(
+            tree.children(parent),
+            Ok(&[before, replacement, after][..])
+        );
+        assert_eq!(tree.parent(old), Ok(None));
+        assert_eq!(tree.parent(replacement), Ok(Some(parent)));
+
+        assert_eq!(
+            tree.replace_child(parent, replacement, replacement),
+            Ok(replacement)
+        );
+        assert_eq!(
+            tree.children(parent),
+            Ok(&[before, replacement, after][..])
+        );
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn replace_child_rejects_invalid_requests_without_mutating_the_tree() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let child = tree.create_text("child").expect("child is allocated");
+        let descendant = tree
+            .create_element("descendant", vec![])
+            .expect("descendant is allocated");
+
+        tree.append_child(document, parent)
+            .expect("parent is attached");
+        tree.append_child(parent, child).expect("child is attached");
+        tree.append_child(parent, descendant)
+            .expect("descendant is attached");
+
+        assert_eq!(
+            tree.replace_child(parent, child, document),
+            Err(DomError::HierarchyRequest)
+        );
+        assert_eq!(
+            tree.replace_child(parent, descendant, parent),
+            Err(DomError::HierarchyRequest)
+        );
+        assert_eq!(
+            tree.replace_child(parent, document, child),
+            Err(DomError::NotAChild)
+        );
+        assert_eq!(
+            tree.children(parent),
+            Ok(&[child, descendant][..])
+        );
+        assert_eq!(tree.parent(child), Ok(Some(parent)));
+        assert_eq!(tree.parent(descendant), Ok(Some(parent)));
+        assert_eq!(tree.validate_invariants(), Ok(()));
     }
 
     #[test]
