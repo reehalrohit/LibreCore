@@ -22,7 +22,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Limited definition-list item auto-closure when a new `dt` or `dd` start tag appears.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
-- [x] Basic element attribute lookup, insertion, update and removal.
+- [x] Element attribute lookup, insertion, update and removal in both the owned and arena-backed trees.
 - [x] Read-only element metadata and basic `text_content()` access for supported node kinds.
 - [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
 - [ ] Migrate the HTML tree builder from the legacy owned-node model to `DomTree`.

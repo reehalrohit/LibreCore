@@ -119,6 +119,76 @@ impl DomTree {
         Ok(&self.node(id)?.kind)
     }
 
+    /// Returns an element's local name.
+    pub fn local_name(&self, id: NodeId) -> Result<&str, DomError> {
+        match &self.node(id)?.kind {
+            NodeKind::Element { local_name, .. } => Ok(local_name),
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Returns an element's attributes in their stored order.
+    pub fn attributes(&self, id: NodeId) -> Result<&[Attribute], DomError> {
+        match &self.node(id)?.kind {
+            NodeKind::Element { attributes, .. } => Ok(attributes),
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Returns an element attribute by its exact stored name.
+    pub fn get_attribute(&self, id: NodeId, name: &str) -> Result<Option<&str>, DomError> {
+        match &self.node(id)?.kind {
+            NodeKind::Element { attributes, .. } => Ok(attributes
+                .iter()
+                .find(|attribute| attribute.name == name)
+                .map(|attribute| attribute.value.as_str())),
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Sets an element attribute, preserving its position when updating an existing name.
+    ///
+    /// New attributes are appended. Attribute names are matched exactly; callers are responsible
+    /// for normalization.
+    pub fn set_attribute(
+        &mut self,
+        id: NodeId,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Result<(), DomError> {
+        let name = name.into();
+        let value = value.into();
+        match &mut self.node_mut(id)?.kind {
+            NodeKind::Element { attributes, .. } => {
+                if let Some(attribute) = attributes.iter_mut().find(|item| item.name == name) {
+                    attribute.value = value;
+                } else {
+                    attributes.push(Attribute::new(name, value));
+                }
+                Ok(())
+            }
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Removes an element attribute and returns its previous value when present.
+    pub fn remove_attribute(
+        &mut self,
+        id: NodeId,
+        name: &str,
+    ) -> Result<Option<String>, DomError> {
+        match &mut self.node_mut(id)?.kind {
+            NodeKind::Element { attributes, .. } => {
+                if let Some(index) = attributes.iter().position(|item| item.name == name) {
+                    Ok(Some(attributes.remove(index).value))
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
     /// Returns a node's parent, or None when it is detached or is the document root.
     pub fn parent(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
         Ok(self.node(id)?.parent)
@@ -357,6 +427,72 @@ impl Default for DomTree {
 mod tests {
     use super::DomTree;
     use crate::{Attribute, DomError, NodeKind};
+
+    #[test]
+    fn arena_elements_support_attribute_access_and_mutation() {
+        let mut tree = DomTree::new();
+        let element = tree
+            .create_element(
+                "input",
+                vec![
+                    Attribute::new("type", "text"),
+                    Attribute::new("name", "query"),
+                ],
+            )
+            .expect("input element is allocated");
+
+        assert_eq!(tree.local_name(element), Ok("input"));
+        assert_eq!(tree.get_attribute(element, "type"), Ok(Some("text")));
+
+        tree.set_attribute(element, "type", "search")
+            .expect("existing attribute is updated");
+        tree.set_attribute(element, "placeholder", "Find")
+            .expect("new attribute is inserted");
+
+        assert_eq!(tree.get_attribute(element, "type"), Ok(Some("search")));
+        assert_eq!(
+            tree.attributes(element),
+            Ok(&[
+                Attribute::new("type", "search"),
+                Attribute::new("name", "query"),
+                Attribute::new("placeholder", "Find"),
+            ][..])
+        );
+        assert_eq!(
+            tree.remove_attribute(element, "name"),
+            Ok(Some("query".to_owned()))
+        );
+        assert_eq!(tree.remove_attribute(element, "missing"), Ok(None));
+        assert_eq!(
+            tree.attributes(element),
+            Ok(&[
+                Attribute::new("type", "search"),
+                Attribute::new("placeholder", "Find"),
+            ][..])
+        );
+    }
+
+    #[test]
+    fn arena_element_accessors_reject_non_element_nodes() {
+        let mut tree = DomTree::new();
+        let text = tree.create_text("text").expect("text is allocated");
+        let document = tree.document_node();
+
+        assert_eq!(tree.local_name(text), Err(DomError::NotAnElement));
+        assert_eq!(tree.attributes(document), Err(DomError::NotAnElement));
+        assert_eq!(
+            tree.get_attribute(text, "id"),
+            Err(DomError::NotAnElement)
+        );
+        assert_eq!(
+            tree.set_attribute(text, "id", "value"),
+            Err(DomError::NotAnElement)
+        );
+        assert_eq!(
+            tree.remove_attribute(document, "id"),
+            Err(DomError::NotAnElement)
+        );
+    }
 
     #[test]
     fn arena_nodes_have_stable_ids_and_parent_relationships() {
