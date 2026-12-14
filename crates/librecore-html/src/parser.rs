@@ -43,6 +43,10 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
                 attributes,
                 self_closing: _,
             } => {
+                if closes_paragraph(name) {
+                    close_element("p", &mut document, &mut open_elements);
+                }
+
                 let mut seen_names = HashSet::new();
                 let dom_attributes = attributes
                     .iter()
@@ -131,6 +135,43 @@ fn finish_open_elements(document: &mut Node, open_elements: &mut Vec<Node>) {
     while let Some(node) = open_elements.pop() {
         append_node(document, open_elements, node);
     }
+}
+
+fn closes_paragraph(name: &str) -> bool {
+    matches!(
+        name,
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "details"
+            | "dialog"
+            | "div"
+            | "dl"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "main"
+            | "menu"
+            | "nav"
+            | "ol"
+            | "pre"
+            | "search"
+            | "section"
+            | "table"
+            | "ul"
+    )
 }
 
 fn is_void_element(name: &str) -> bool {
@@ -265,6 +306,31 @@ mod tests {
         assert_eq!(element_name(&div.children()[0]), Some("br"));
         assert_eq!(element_name(&div.children()[1]), Some("img"));
         assert_eq!(element_name(&div.children()[2]), Some("span"));
+    }
+
+    #[test]
+    fn block_start_tags_close_an_open_paragraph() {
+        let document = parse("<p>first<div>inside</div><p>second</p>");
+
+        assert_eq!(document.children().len(), 3);
+        assert_eq!(element_name(&document.children()[0]), Some("p"));
+        assert_eq!(
+            document.children()[0].children()[0].kind(),
+            &NodeKind::Text {
+                data: "first".to_owned()
+            }
+        );
+        assert_eq!(element_name(&document.children()[1]), Some("div"));
+        assert_eq!(element_name(&document.children()[2]), Some("p"));
+    }
+
+    #[test]
+    fn heading_start_tag_closes_an_open_paragraph() {
+        let document = parse("<p>intro<h2>heading</h2>");
+
+        assert_eq!(document.children().len(), 2);
+        assert_eq!(element_name(&document.children()[0]), Some("p"));
+        assert_eq!(element_name(&document.children()[1]), Some("h2"));
     }
 
     #[test]

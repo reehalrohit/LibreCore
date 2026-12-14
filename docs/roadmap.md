@@ -17,6 +17,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [ ] HTML tokenizer conformance design and state-machine implementation.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
+- [x] Limited paragraph auto-closure before selected block-level start tags.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [ ] DOM node identity, parent/child relationships and mutation model.
 - [ ] Comprehensive parser error-recovery tests.
