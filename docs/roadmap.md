@@ -14,6 +14,7 @@ This roadmap describes intended milestones, not release-date commitments.
 
 - [x] Experimental token-to-DOM tree builder with basic nesting and regression tests.
 - [x] Limited, semicolon-terminated named and numeric character-reference decoding.
+- [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [ ] HTML tokenizer conformance design and state-machine implementation.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [ ] DOM node identity, parent/child relationships and mutation model.

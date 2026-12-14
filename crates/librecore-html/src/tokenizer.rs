@@ -70,7 +70,27 @@ pub fn tokenize(input: &str) -> Vec<Token> {
             tokens.push(parse_end_tag(&characters, &mut cursor));
         } else if is_start_tag_start(&characters, cursor) {
             if let Some(token) = parse_start_tag(&characters, &mut cursor) {
+                let raw_text_context = match &token {
+                    Token::StartTag {
+                        name,
+                        self_closing: false,
+                        ..
+                    } => raw_text_character_reference_mode(name)
+                        .map(|decode_references| (name.clone(), decode_references)),
+                    _ => None,
+                };
+
                 tokens.push(token);
+
+                if let Some((name, decode_references)) = raw_text_context {
+                    consume_special_text(
+                        &characters,
+                        &mut cursor,
+                        &name,
+                        decode_references,
+                        &mut tokens,
+                    );
+                }
             }
         } else {
             let start = cursor;
@@ -119,6 +139,72 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
         || starts_with_ascii_case_insensitive(characters, cursor, "<!doctype")
         || is_start_tag_start(characters, cursor)
         || is_end_tag_start(characters, cursor)
+}
+
+/// Returns whether a supported special-text element decodes character references.
+///
+/// true is used for the limited RCDATA handling of title and textarea. false is used for the
+/// limited RAWTEXT handling of script and style.
+fn raw_text_character_reference_mode(name: &str) -> Option<bool> {
+    match name {
+        "title" | "textarea" => Some(true),
+        "script" | "style" => Some(false),
+        _ => None,
+    }
+}
+
+/// Consumes special element text up to its matching end-tag candidate.
+///
+/// This is a bounded approximation, not the WHATWG tokenizer's RCDATA, RAWTEXT or script-data
+/// state machine. Script escaped/double-escaped states and the full appropriate-end-tag rules
+/// are not implemented.
+fn consume_special_text(
+    characters: &[char],
+    cursor: &mut usize,
+    tag_name: &str,
+    decode_references: bool,
+    tokens: &mut Vec<Token>,
+) {
+    let text_start = *cursor;
+
+    while *cursor < characters.len()
+        && !is_appropriate_special_end_tag(characters, *cursor, tag_name)
+    {
+        *cursor += 1;
+    }
+
+    if text_start < *cursor {
+        let raw_text: String = characters[text_start..*cursor].iter().collect();
+        let data = if decode_references {
+            decode_character_references(&raw_text)
+        } else {
+            raw_text
+        };
+        tokens.push(Token::Text { data });
+    }
+
+    if *cursor < characters.len() {
+        tokens.push(parse_end_tag(characters, cursor));
+    }
+}
+
+/// Checks for a matching end tag with a valid name boundary.
+fn is_appropriate_special_end_tag(
+    characters: &[char],
+    cursor: usize,
+    tag_name: &str,
+) -> bool {
+    if characters.get(cursor) != Some(&'<')
+        || characters.get(cursor + 1) != Some(&'/')
+        || !starts_with_ascii_case_insensitive(characters, cursor + 2, tag_name)
+    {
+        return false;
+    }
+
+    let name_end = cursor + 2 + tag_name.chars().count();
+    characters.get(name_end).is_some_and(|character| {
+        character.is_ascii_whitespace() || matches!(character, '>' | '/')
+    })
 }
 
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
@@ -584,6 +670,170 @@ mod tests {
                         }
                     ],
                     self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_markup_inside_script_content_as_text() {
+        assert_eq!(
+            tokenize("<script>if (a < b) { x = '<p>hello</p>'; }</script><p>after</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "if (a < b) { x = '<p>hello</p>'; }".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_markup_and_character_references_inside_style_content_literal() {
+        assert_eq!(
+            tokenize("<style>.a::before { content: '<b>&amp;'; }</style>"),
+            vec![
+                Token::StartTag {
+                    name: "style".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: ".a::before { content: '<b>&amp;'; }".to_owned()
+                },
+                Token::EndTag {
+                    name: "style".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn title_and_textarea_decode_references_but_keep_other_tags_as_text() {
+        assert_eq!(
+            tokenize("<title>A &amp; <b>B</b></title><textarea>&lt;input&gt;</textarea>"),
+            vec![
+                Token::StartTag {
+                    name: "title".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "A & <b>B</b>".to_owned()
+                },
+                Token::EndTag {
+                    name: "title".to_owned()
+                },
+                Token::StartTag {
+                    name: "textarea".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<input>".to_owned()
+                },
+                Token::EndTag {
+                    name: "textarea".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn special_text_end_tag_matching_is_case_insensitive_and_checks_name_boundary() {
+        assert_eq!(
+            tokenize("<script>one </scriptx> two</SCRIPT><p>done</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "one </scriptx> two".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "done".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn unclosed_special_text_consumes_remaining_input_without_panicking() {
+        assert_eq!(
+            tokenize("<script>const unfinished = '<p>';"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "const unfinished = '<p>';".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn self_closing_special_text_tag_does_not_enter_special_text_mode() {
+        assert_eq!(
+            tokenize("<script/>plain<p>markup</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: true
+                },
+                Token::Text {
+                    data: "plain".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "markup".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
                 },
                 Token::Eof
             ]
