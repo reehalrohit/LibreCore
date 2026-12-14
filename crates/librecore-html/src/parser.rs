@@ -573,7 +573,8 @@ mod tests {
         let html = tree
             .children(tree.document_node())
             .expect("document is valid")[0];
-        let children = tree.children(html).expect("implied html element is valid");
+        let body = tree.children(html).expect("implied html element is valid")[1];
+        let children = tree.children(body).expect("implied body element is valid");
 
         assert_eq!(children.len(), 1);
         assert_eq!(
@@ -628,7 +629,8 @@ mod tests {
 
         let document = tree.document_node();
         let html = tree.children(document).expect("document is valid")[0];
-        let roots = tree.children(html).expect("html element is valid");
+        let body = tree.children(html).expect("html element is valid")[1];
+        let roots = tree.children(body).expect("body element is valid");
         assert_eq!(roots.len(), 1);
         let root = roots[0];
 
@@ -661,7 +663,8 @@ mod tests {
 
         let document = tree.document_node();
         let html = tree.children(document).expect("document is valid")[0];
-        let list = tree.children(html).expect("html is valid")[0];
+        let body = tree.children(html).expect("html is valid")[1];
+        let list = tree.children(body).expect("body is valid")[0];
         assert_eq!(tree.local_name(list), Ok("ul"));
 
         let items = tree.children(list).expect("list is valid");
@@ -703,8 +706,9 @@ mod tests {
         );
 
         assert_eq!(document.children().len(), 1);
-        let html = &document.children()[0];
+        let html = &document.children()[1];
         assert_eq!(element_name(html), Some("html"));
+        let body = &html.children()[1];
 
         let NodeKind::Element { attributes, .. } = html.kind() else {
             panic!("expected html element");
@@ -712,7 +716,7 @@ mod tests {
         assert_eq!(attributes[0].name, "lang");
         assert_eq!(attributes[0].value, "en");
 
-        let body = &html.children()[0];
+        let body = &html.children()[1];
         assert_eq!(element_name(body), Some("body"));
         let paragraph = &body.children()[0];
         assert_eq!(element_name(paragraph), Some("p"));
@@ -738,8 +742,9 @@ mod tests {
 
         assert_eq!(document.children().len(), 1);
         let html = &document.children()[0];
-        assert_eq!(html.children().len(), 2);
-        let div = &html.children()[0];
+        let body = &html.children()[1];
+        assert_eq!(body.children().len(), 2);
+        let div = &body.children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(element_name(&div.children()[0]), Some("span"));
         assert_eq!(
@@ -748,7 +753,7 @@ mod tests {
                 data: "inside".to_owned()
             }
         );
-        assert_eq!(element_name(&html.children()[1]), Some("p"));
+        assert_eq!(element_name(&body.children()[1]), Some("p"));
     }
 
     #[test]
@@ -756,7 +761,8 @@ mod tests {
         let document = parse("<p>one<br>two<img src=x /></p>");
 
         let html = &document.children()[0];
-        let paragraph = &html.children()[0];
+        let body = &html.children()[1];
+        let paragraph = &body.children()[0];
         assert_eq!(element_name(paragraph), Some("p"));
         assert_eq!(paragraph.children().len(), 4);
         assert_eq!(element_name(&paragraph.children()[1]), Some("br"));
@@ -776,7 +782,7 @@ mod tests {
 
         assert_eq!(document.children().len(), 1);
         let html = &document.children()[0];
-        let div = &html.children()[0];
+        let div = &html.children()[1].children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(div.children().len(), 1);
         assert_eq!(element_name(&div.children()[0]), Some("span"));
@@ -793,7 +799,7 @@ mod tests {
     fn self_closing_flag_does_not_change_void_element_handling() {
         let document = parse("<div><br/><img src='x'/><span>after</span></div>");
 
-        let div = &document.children()[0].children()[0];
+        let div = &document.children()[0].children()[1].children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(div.children().len(), 3);
         assert_eq!(element_name(&div.children()[0]), Some("br"));
@@ -903,7 +909,7 @@ mod tests {
                 data: "top".to_owned()
             }
         );
-        let div = &html.children()[1];
+        let div = &body.children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(
             div.children()[0].kind(),
@@ -916,7 +922,7 @@ mod tests {
     #[test]
     fn keeps_the_first_duplicate_attribute() {
         let document = parse("<input disabled='first' disabled='second'>");
-        let NodeKind::Element { attributes, .. } = document.children()[0].children()[0].kind()
+        let NodeKind::Element { attributes, .. } = document.children()[0].children()[1].children()[0].kind()
         else {
             panic!("expected input element");
         };
@@ -930,7 +936,7 @@ mod tests {
     fn ignores_unmatched_end_tags_and_closes_open_elements_at_eof() {
         let document = parse("</missing><div><span>text");
 
-        let div = &document.children()[0].children()[0];
+        let div = &document.children()[0].children()[1].children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(element_name(&div.children()[0]), Some("span"));
         assert_eq!(
