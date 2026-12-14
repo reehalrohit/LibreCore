@@ -350,6 +350,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
     let mut attributes = Vec::new();
 
     loop {
+        // Before attribute name.
         skip_whitespace(characters, cursor);
 
         match characters.get(*cursor) {
@@ -361,13 +362,19 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     self_closing: false,
                 });
             }
-            Some('/') if characters.get(*cursor + 1) == Some(&'>') => {
-                *cursor += 2;
-                return Some(Token::StartTag {
-                    name,
-                    attributes,
-                    self_closing: true,
-                });
+            Some('/') => {
+                // A solidus is only a self-closing marker when immediately followed by '>'.
+                // Otherwise it is a parse error and the next character is reconsumed here.
+                *cursor += 1;
+                if characters.get(*cursor) == Some(&'>') {
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: true,
+                    });
+                }
+                continue;
             }
             None => {
                 return Some(Token::StartTag {
@@ -379,15 +386,22 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
             _ => {}
         }
 
+        // Attribute name. A leading '=' is retained as part of the name after a parse error;
+        // subsequent '=' characters delimit the attribute value.
         let attribute_start = *cursor;
+        if characters.get(*cursor) == Some(&'=') {
+            *cursor += 1;
+        }
         while *cursor < characters.len()
             && !is_html_whitespace(characters[*cursor])
-            && !matches!(characters[*cursor], '=' | '>')
+            && !matches!(characters[*cursor], '/' | '>' | '=')
         {
             *cursor += 1;
         }
 
         if attribute_start == *cursor {
+            // Defensive progress for malformed input; normal transitions consume at least one
+            // character above.
             *cursor += 1;
             continue;
         }
@@ -709,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn preserves_solidus_inside_attribute_names() {
+    fn solidus_restarts_attribute_name_parsing() {
         assert_eq!(
             tokenize("<a data/name='value' another/part=ok>"),
             vec![
@@ -717,15 +731,77 @@ mod tests {
                     name: "a".to_owned(),
                     attributes: vec![
                         Attribute {
-                            name: "data/name".to_owned(),
+                            name: "data".to_owned(),
+                            value: None
+                        },
+                        Attribute {
+                            name: "name".to_owned(),
                             value: Some("value".to_owned())
                         },
                         Attribute {
-                            name: "another/part".to_owned(),
+                            name: "another".to_owned(),
+                            value: None
+                        },
+                        Attribute {
+                            name: "part".to_owned(),
                             value: Some("ok".to_owned())
                         }
                     ],
                     self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn handles_leading_equals_in_attribute_name_and_invalid_solidus() {
+        assert_eq!(
+            tokenize("<a =b /foo =c>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![
+                        Attribute {
+                            name: "=b".to_owned(),
+                            value: None
+                        },
+                        Attribute {
+                            name: "foo".to_owned(),
+                            value: None
+                        },
+                        Attribute {
+                            name: "=c".to_owned(),
+                            value: None
+                        }
+                    ],
+                    self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn only_an_immediate_solidus_and_greater_than_marks_a_tag_self_closing() {
+        assert_eq!(
+            tokenize("<a foo='bar'/ ><b foo/>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "foo".to_owned(),
+                        value: Some("bar".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::StartTag {
+                    name: "b".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "foo".to_owned(),
+                        value: None
+                    }],
+                    self_closing: true
                 },
                 Token::Eof
             ]
