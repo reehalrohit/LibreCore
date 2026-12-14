@@ -723,12 +723,12 @@ mod tests {
     #[test]
     fn treats_only_html_whitespace_as_tag_and_attribute_separators() {
         assert_eq!(
-            tokenize("<p\\u{000b}data\\u{000b}name=value>text</p>"),
+            tokenize("<p\u{000b}data\u{000b}name=value>text</p>"),
             vec![
                 Token::StartTag {
                     name: "p".to_owned(),
                     attributes: vec![Attribute {
-                        name: "\\u{000b}data\\u{000b}name".to_owned(),
+                        name: "\u{000b}data\u{000b}name".to_owned(),
                         value: Some("value".to_owned())
                     }],
                     self_closing: false
