@@ -37,7 +37,8 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Use `DomTree` as the single HTML tree builder; retain owned `Node` parse APIs as compatibility snapshot adapters.
 - [ ] Complete DOM hierarchy constraints and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.
-- [ ] Initial Web Platform Tests integration.
+- [x] Initial WPT-derived tokenizer smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7` and run as a dedicated CI step.
+- [ ] Full WPT harness, expected-DOM comparison and broad tokenizer/tree-construction corpus.
 
 ## Phase 2 — CSS and layout
 
