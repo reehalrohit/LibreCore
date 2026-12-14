@@ -226,16 +226,33 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
 
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 4;
-    let start = *cursor;
 
+    // The comment-start states have two abrupt-empty-comment exits.
+    if characters.get(*cursor) == Some(&'>') {
+        *cursor += 1;
+        return Token::Comment {
+            data: String::new(),
+        };
+    }
+    if characters.get(*cursor) == Some(&'-') && characters.get(*cursor + 1) == Some(&'>') {
+        *cursor += 2;
+        return Token::Comment {
+            data: String::new(),
+        };
+    }
+
+    let start = *cursor;
     while *cursor < characters.len()
         && !starts_with_ascii_case_insensitive(characters, *cursor, "-->")
+        && !starts_with_ascii_case_insensitive(characters, *cursor, "--!>")
     {
         *cursor += 1;
     }
 
     let data = characters[start..*cursor].iter().collect();
-    if *cursor < characters.len() {
+    if starts_with_ascii_case_insensitive(characters, *cursor, "--!>") {
+        *cursor += 4;
+    } else if starts_with_ascii_case_insensitive(characters, *cursor, "-->") {
         *cursor += 3;
     }
 
@@ -1112,6 +1129,25 @@ mod tests {
                         value: Some("unfinished".to_owned())
                     }],
                     self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn handles_abrupt_comment_closures_and_bang_terminator() {
+        assert_eq!(
+            tokenize("<!--><!---><!--note--!>"),
+            vec![
+                Token::Comment {
+                    data: String::new()
+                },
+                Token::Comment {
+                    data: String::new()
+                },
+                Token::Comment {
+                    data: "note".to_owned()
                 },
                 Token::Eof
             ]
