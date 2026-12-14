@@ -131,7 +131,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 } if is_head_element(name) => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
-                Token::StartTag { name: "body", .. } => {
+                Token::StartTag { name, .. } if name == "body" => {
                     close_arena_element("head", &mut tree, document, &mut open_elements)?;
                     mode = InsertionMode::AfterHead;
                     reprocess = true;
