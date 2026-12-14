@@ -317,14 +317,20 @@ mod tests {
         assert_eq!(
             tokenize("<!doctype html><P>Hello</P>"),
             vec![
-                Token::Doctype { name: "html".to_owned() },
+                Token::Doctype {
+                    name: "html".to_owned()
+                },
                 Token::StartTag {
                     name: "p".to_owned(),
                     attributes: vec![],
                     self_closing: false
                 },
-                Token::Text { data: "Hello".to_owned() },
-                Token::EndTag { name: "p".to_owned() },
+                Token::Text {
+                    data: "Hello".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
                 Token::Eof
             ]
         );
@@ -338,9 +344,18 @@ mod tests {
                 Token::StartTag {
                     name: "a".to_owned(),
                     attributes: vec![
-                        Attribute { name: "id".to_owned(), value: Some("main".to_owned()) },
-                        Attribute { name: "href".to_owned(), value: Some("/home".to_owned()) },
-                        Attribute { name: "disabled".to_owned(), value: None }
+                        Attribute {
+                            name: "id".to_owned(),
+                            value: Some("main".to_owned())
+                        },
+                        Attribute {
+                            name: "href".to_owned(),
+                            value: Some("/home".to_owned())
+                        },
+                        Attribute {
+                            name: "disabled".to_owned(),
+                            value: None
+                        }
                     ],
                     self_closing: false
                 },
@@ -354,7 +369,9 @@ mod tests {
         assert_eq!(
             tokenize("<!--note--><img src='x' />"),
             vec![
-                Token::Comment { data: "note".to_owned() },
+                Token::Comment {
+                    data: "note".to_owned()
+                },
                 Token::StartTag {
                     name: "img".to_owned(),
                     attributes: vec![Attribute {
@@ -373,10 +390,20 @@ mod tests {
         assert_eq!(
             tokenize("नमस्ते <p>世界</p>"),
             vec![
-                Token::Text { data: "नमस्ते ".to_owned() },
-                Token::StartTag { name: "p".to_owned(), attributes: vec![], self_closing: false },
-                Token::Text { data: "世界".to_owned() },
-                Token::EndTag { name: "p".to_owned() },
+                Token::Text {
+                    data: "नमस्ते ".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "世界".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
                 Token::Eof
             ]
         );
@@ -386,7 +413,12 @@ mod tests {
     fn treats_an_unterminated_comment_as_comment_data() {
         assert_eq!(
             tokenize("<!--unfinished"),
-            vec![Token::Comment { data: "unfinished".to_owned() }, Token::Eof]
+            vec![
+                Token::Comment {
+                    data: "unfinished".to_owned()
+                },
+                Token::Eof
+            ]
         );
     }
 }
