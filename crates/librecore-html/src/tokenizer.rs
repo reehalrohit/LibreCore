@@ -168,6 +168,7 @@ fn is_doctype_start(characters: &[char], cursor: usize) -> bool {
 fn is_markup_start(characters: &[char], cursor: usize) -> bool {
     starts_with_ascii_case_insensitive(characters, cursor, "<!--")
         || is_doctype_start(characters, cursor)
+        || is_bogus_comment_start(characters, cursor)
         || is_start_tag_start(characters, cursor)
         || is_end_tag_start(characters, cursor)
 }
@@ -1104,6 +1105,25 @@ mod tests {
                 },
                 Token::Comment {
                     data: "[CDATA[raw]]".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_bogus_comment_after_preceding_text() {
+        assert_eq!(
+            tokenize("before <!broken>after"),
+            vec![
+                Token::Text {
+                    data: "before ".to_owned()
+                },
+                Token::Comment {
+                    data: "broken".to_owned()
+                },
+                Token::Text {
+                    data: "after".to_owned()
                 },
                 Token::Eof
             ]
