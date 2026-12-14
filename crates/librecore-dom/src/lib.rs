@@ -519,6 +519,32 @@ mod tests {
     }
 
     #[test]
+    fn owned_document_type_must_be_unique_and_precede_the_document_element() {
+        let mut document = Node::document();
+        let doctype = Node::document_type("html", None, None);
+        document
+            .append_child(doctype.clone())
+            .expect("Document accepts a doctype");
+        document
+            .append_child(Node::element("html", vec![]))
+            .expect("document element follows the doctype");
+
+        assert!(matches!(
+            document.children()[0].kind(),
+            NodeKind::DocumentType { name, .. } if name == "html"
+        ));
+        assert_eq!(
+            document.insert_child(2, Node::document_type("svg", None, None)),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(
+            document.insert_child(0, Node::element("body", vec![])),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(document.children().len(), 2);
+    }
+
+    #[test]
     fn children_can_be_inserted_and_removed_by_index() {
         let mut parent = Node::element("div", vec![]);
         parent
