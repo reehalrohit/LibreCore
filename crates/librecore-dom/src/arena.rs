@@ -1105,7 +1105,7 @@ mod tests {
         assert_eq!(tree.validate_invariants(), Ok(()));
         tree.append_child(root, first_parent)
             .expect("first parent is attached");
-        tree.append_child(document, second_parent)
+        tree.append_child(root, second_parent)
             .expect("second parent is attached");
         tree.append_child(first_parent, child)
             .expect("child is attached");
