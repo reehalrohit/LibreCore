@@ -112,33 +112,19 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     mode = InsertionMode::AfterHead;
                     reprocess = true;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "html" => {
+                Token::StartTag { name, attributes, .. } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "head" => {
+                Token::StartTag { name, attributes, .. } if name == "head" => {
                     merge_dom_attributes(&mut tree, head, attributes)?;
                 }
                 Token::StartTag { name, attributes, .. } if is_head_element(name) => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
-                Token::StartTag {
-                    name: "body",
-                    attributes,
-                    ..
-                } => {
+                Token::StartTag { name: "body", .. } => {
                     close_arena_element("head", &mut tree, document, &mut open_elements)?;
                     mode = InsertionMode::AfterHead;
                     reprocess = true;
-                    // The body start tag is reprocessed in AfterHead, where its attributes apply.
-                    let _ = attributes;
                 }
                 Token::EndTag { name } if name == "head" => {
                     close_arena_element("head", &mut tree, document, &mut open_elements)?;
@@ -172,11 +158,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "html" => {
+                Token::StartTag { name, attributes, .. } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
                 Token::StartTag { name, attributes, .. } if name == "body" => {
@@ -201,18 +183,10 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::Doctype { .. } | Token::Eof => {
                     reached_eof = matches!(token, Token::Eof);
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "html" => {
+                Token::StartTag { name, attributes, .. } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag {
-                    name,
-                    attributes,
-                    ..
-                } if name == "body" => {
+                Token::StartTag { name, attributes, .. } if name == "body" => {
                     if let Some(body_node) = body {
                         merge_dom_attributes(&mut tree, body_node, attributes)?;
                     }
