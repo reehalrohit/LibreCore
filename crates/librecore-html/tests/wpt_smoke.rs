@@ -7,7 +7,7 @@
 //! This checks tokenizer output and selected DOM relationships for eight inputs from that
 //! fixture. It is a small smoke subset, not a complete html5lib/WPT fixture runner.
 
-use librecore_dom::NodeKind;
+use librecore_dom::{DomTree, NodeId, NodeKind};
 use librecore_html::{parse_to_dom_tree, tokenize, Token};
 
 #[test]
@@ -284,3 +284,126 @@ fn wpt_fixture_paragraph_end_tag_after_hr_reconstructs_a_paragraph() {
         .expect("second p is valid")
         .is_empty());
 }
+
+fn read_wpt_tree_cases(source: &str) -> Vec<(String, String)> {
+    #[derive(Clone, Copy)]
+    enum Section {
+        Ignore,
+        Data,
+        Document,
+    }
+
+    let mut cases = Vec::new();
+    let mut section = Section::Ignore;
+    let mut input: Option<String> = None;
+    let mut expected: Option<String> = None;
+
+    let finish_case = |cases: &mut Vec<(String, String)>,
+                       input: &mut Option<String>,
+                       expected: &mut Option<String>| {
+        if let (Some(input), Some(expected)) = (input.take(), expected.take()) {
+            cases.push((input, expected));
+        }
+    };
+
+    for line in source.lines() {
+        match line {
+            "#data" => {
+                finish_case(&mut cases, &mut input, &mut expected);
+                input = Some(String::new());
+                expected = None;
+                section = Section::Data;
+            }
+            "#document" => section = Section::Document,
+            value if value.starts_with('#') => section = Section::Ignore,
+            value => match section {
+                Section::Data => {
+                    if let Some(input) = input.as_mut() {
+                        if !input.is_empty() {
+                            input.push('\n');
+                        }
+                        input.push_str(value);
+                    }
+                }
+                Section::Document => {
+                    if let Some(expected) = expected.as_mut() {
+                        if !expected.is_empty() {
+                            expected.push('\n');
+                        }
+                        expected.push_str(value.strip_prefix("| ").unwrap_or(value));
+                    } else {
+                        expected = Some(value.strip_prefix("| ").unwrap_or(value).to_owned());
+                    }
+                }
+                Section::Ignore => {}
+            },
+        }
+    }
+
+    finish_case(&mut cases, &mut input, &mut expected);
+    cases
+}
+
+fn serialize_document(tree: &DomTree) -> String {
+    let mut output = String::new();
+    for child in tree
+        .children(tree.document_node())
+        .expect("Document node is valid")
+    {
+        serialize_wpt_node(tree, *child, 0, &mut output);
+    }
+    output
+}
+
+fn serialize_wpt_node(tree: &DomTree, id: NodeId, depth: usize, output: &mut String) {
+    let indentation = "  ".repeat(depth);
+    match tree.node_kind(id).expect("WPT fixture node identifier is valid") {
+        NodeKind::DocumentType { name, .. } => {
+            output.push_str(&format!("{indentation}<!DOCTYPE {name}>\n"));
+        }
+        NodeKind::Element {
+            local_name,
+            attributes,
+        } => {
+            output.push_str(&format!("{indentation}<{local_name}>\n"));
+            for attribute in attributes {
+                output.push_str(&format!(
+                    "{}{}=\"{}\"\n",
+                    "  ".repeat(depth + 1),
+                    attribute.name,
+                    attribute.value
+                ));
+            }
+            for child in tree.children(id).expect("element children are valid") {
+                serialize_wpt_node(tree, *child, depth + 1, output);
+            }
+        }
+        NodeKind::Text { data } => {
+            output.push_str(&format!("{indentation}\"{data}\"\n"));
+        }
+        NodeKind::Comment { data } => {
+            output.push_str(&format!("{indentation}<!-- {data} -->\n"));
+        }
+        NodeKind::Document => {}
+    }
+}
+
+#[test]
+fn pinned_wpt_tree_construction_subset_matches_expected_document_trees() {
+    let fixtures = include_str!("fixtures/tree-construction-subset.dat");
+    let cases = read_wpt_tree_cases(fixtures);
+    assert_eq!(cases.len(), 4, "all selected upstream cases are discovered");
+
+    for (input, expected) in cases {
+        let tree = parse_to_dom_tree(&input)
+            .unwrap_or_else(|error| panic!("WPT fixture {input:?} failed to parse: {error}"));
+        tree.validate_invariants()
+            .unwrap_or_else(|error| panic!("WPT fixture {input:?} broke DOM invariants: {error}"));
+        assert_eq!(
+            serialize_document(&tree).trim_end(),
+            expected.trim_end(),
+            "tree mismatch for WPT input {input:?}"
+        );
+    }
+}
+
