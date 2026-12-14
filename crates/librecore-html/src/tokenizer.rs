@@ -503,7 +503,9 @@ fn decode_character_references(input: &str, in_attribute: bool) -> String {
             continue;
         }
 
-        if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor, in_attribute) {
+        if let Some((decoded, next_cursor)) =
+            decode_reference_at(&characters, cursor, in_attribute)
+        {
             output.push(decoded);
             cursor = next_cursor;
         } else {
@@ -543,9 +545,10 @@ fn decode_reference_at(
 
     for (name, value, legacy_without_semicolon) in NAMED_REFERENCES {
         let end = next + name.chars().count();
-        if characters.get(next..end).is_some_and(|candidate| {
-            candidate.iter().copied().eq(name.chars())
-        }) {
+        if characters
+            .get(next..end)
+            .is_some_and(|candidate| candidate.iter().copied().eq(name.chars()))
+        {
             if legacy_without_semicolon
                 && in_attribute
                 && characters.get(end).is_some_and(|next_character| {
