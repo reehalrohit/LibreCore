@@ -726,11 +726,8 @@ mod tests {
             tokenize("<p\u{000b}data\u{000b}name=value>text</p>"),
             vec![
                 Token::StartTag {
-                    name: "p".to_owned(),
-                    attributes: vec![Attribute {
-                        name: "\u{000b}data\u{000b}name".to_owned(),
-                        value: Some("value".to_owned())
-                    }],
+                    name: "p\u{000b}data\u{000b}name=value".to_owned(),
+                    attributes: vec![],
                     self_closing: false
                 },
                 Token::Text {
