@@ -327,8 +327,8 @@ fn decode_reference_at(characters: &[char], ampersand: usize) -> Option<(char, u
         ("lt;", '<'),
         ("gt;", '>'),
         ("quot;", '"'),
-        ("apos;", '\\''),
-        ("nbsp;", '\\u{00a0}'),
+        ("apos;", '\''),
+        ("nbsp;", '\u{00a0}'),
     ];
 
     for (name, value) in NAMED_REFERENCES {
