@@ -343,12 +343,6 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::StartTag {
                     name, attributes, ..
-                } if name == "select" => {
-                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
-                    mode = InsertionMode::InSelect;
-                }
-                Token::StartTag {
-                    name, attributes, ..
                 } if name == "table" => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                     mode = InsertionMode::InTable;
@@ -711,6 +705,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     if let Some(body_node) = body {
                         merge_dom_attributes(&mut tree, body_node, attributes)?;
                     }
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "select" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InSelect;
                 }
                 Token::StartTag {
                     name, attributes, ..
