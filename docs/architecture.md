@@ -8,10 +8,12 @@ The first platform is Android on ARM64. Platform-neutral engine crates should re
 
 ## Current implementation boundary
 
-The initial workspace contains two small crates:
+The workspace currently contains two small crates:
 
 - librecore-dom: owned nodes for documents, elements, text and comments. It is a minimal tree model, not the full DOM standard.
-- librecore-html: a limited tokenizer for basic tags, attributes, comments, doctypes and text. It is not a conforming WHATWG HTML tokenizer and does not construct a document tree.
+- librecore-html: a limited tokenizer and an experimental token-to-DOM tree builder. The builder handles basic nesting, text, comments, void elements, duplicate-attribute filtering and a small amount of end-tag recovery. Neither component is a conforming WHATWG HTML implementation.
+
+The parser currently ignores doctypes in the DOM, treats explicit self-closing syntax as a leaf, does not insert implied html/head/body elements, and does not implement insertion modes, raw-text tokenization, character references, foster parenting, adoption-agency recovery or foreign content. Malformed input handling is intentionally limited and must not be treated as browser-grade error recovery.
 
 These limitations are deliberate. Each feature must become testable before the next subsystem depends on it.
 
@@ -19,7 +21,7 @@ These limitations are deliberate. Each feature must become testable before the n
 
 ### HTML and DOM
 
-The HTML subsystem will eventually provide tokenization, tree construction, parser error recovery and integration with the DOM model. The DOM subsystem will grow toward standard node relationships, document APIs, mutation and event behavior.
+The HTML subsystem will eventually provide standards-oriented tokenization, tree construction, parser error recovery and integration with the DOM model. The DOM subsystem will grow toward standard node relationships, mutation, namespaces and event behavior. The current tree builder is a stepping stone, not the final parser architecture.
 
 ### CSS and style
 

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Experimental HTML tokenization primitives for LibreCore.
+//! Experimental HTML tokenization and tree-building primitives for LibreCore.
 //!
-//! This is intentionally a small first milestone, not a standards-complete HTML tokenizer or
-//! parser. See the crate documentation and project roadmap before relying on its output.
+//! The parser is intentionally a small, non-conforming foundation. It connects the limited
+//! tokenizer to the minimal DOM tree model; it is not a WHATWG HTML parser.
 
+mod parser;
 mod tokenizer;
 
+pub use parser::{parse, parse_tokens};
 pub use tokenizer::{tokenize, Attribute, Token};

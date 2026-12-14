@@ -12,10 +12,11 @@ This roadmap describes intended milestones, not release-date commitments.
 
 ## Phase 1 — HTML and DOM foundations
 
+- [x] Experimental token-to-DOM tree builder with basic nesting and regression tests.
 - [ ] HTML tokenizer conformance design and state-machine implementation.
-- [ ] HTML tree-construction algorithm.
+- [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [ ] DOM node identity, parent/child relationships and mutation model.
-- [ ] Parser error-recovery tests.
+- [ ] Comprehensive parser error-recovery tests.
 - [ ] Initial Web Platform Tests integration.
 
 ## Phase 2 — CSS and layout
