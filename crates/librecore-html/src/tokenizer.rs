@@ -256,9 +256,7 @@ fn consume_script_data(
                 *cursor += 3;
                 mode = ScriptDataMode::Data;
             }
-            ScriptDataMode::Escaped
-                if is_script_tag_candidate(characters, *cursor, "<script") =>
-            {
+            ScriptDataMode::Escaped if is_script_tag_candidate(characters, *cursor, "<script") => {
                 *cursor += "<script".len();
                 mode = ScriptDataMode::DoubleEscaped;
             }
@@ -289,9 +287,9 @@ fn is_script_tag_candidate(characters: &[char], cursor: usize, marker: &str) -> 
         return false;
     }
     let name_end = cursor + marker.chars().count();
-    characters.get(name_end).is_some_and(|character| {
-        is_html_whitespace(*character) || matches!(character, '/' | '>')
-    })
+    characters
+        .get(name_end)
+        .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '/' | '>'))
 }
 
 /// Consumes special element text up to its matching end-tag candidate.
