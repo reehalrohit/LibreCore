@@ -1056,7 +1056,9 @@ mod tests {
     #[test]
     fn arena_document_fragment_splices_children_and_is_left_empty() {
         let mut tree = DomTree::new();
-        let parent = tree.create_element("div", vec![]).expect("parent allocated");
+        let parent = tree
+            .create_element("div", vec![])
+            .expect("parent allocated");
         tree.append_child(tree.document_node(), parent)
             .expect("parent attached");
         let fragment = tree
@@ -1065,7 +1067,8 @@ mod tests {
         let text = tree.create_text("before").expect("text allocated");
         let span = tree.create_element("span", vec![]).expect("span allocated");
         let comment = tree.create_comment("after").expect("comment allocated");
-        tree.append_child(fragment, text).expect("fragment accepts text");
+        tree.append_child(fragment, text)
+            .expect("fragment accepts text");
         tree.append_child(fragment, span)
             .expect("fragment accepts elements");
         tree.append_child(fragment, comment)
@@ -1075,7 +1078,10 @@ mod tests {
             .expect("fragment children are spliced into parent");
 
         assert_eq!(tree.children(parent), Ok(&[text, span, comment][..]));
-        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert!(tree
+            .children(fragment)
+            .expect("fragment remains live")
+            .is_empty());
         assert_eq!(tree.parent(text), Ok(Some(parent)));
         assert_eq!(tree.parent(span), Ok(Some(parent)));
         assert_eq!(tree.parent(comment), Ok(Some(parent)));
@@ -1125,7 +1131,10 @@ mod tests {
             tree.append_child(document, fragment),
             Err(DomError::InvalidDocumentStructure)
         );
-        assert!(tree.children(document).expect("document is valid").is_empty());
+        assert!(tree
+            .children(document)
+            .expect("document is valid")
+            .is_empty());
         assert_eq!(tree.children(fragment), Ok(&[html, text][..]));
         assert_eq!(tree.parent(html), Ok(Some(fragment)));
         assert_eq!(tree.parent(text), Ok(Some(fragment)));
@@ -1155,10 +1164,7 @@ mod tests {
         tree.append_child(fragment, italic)
             .expect("fragment accepts italic");
 
-        assert_eq!(
-            tree.replace_child(parent, old, fragment),
-            Ok(old)
-        );
+        assert_eq!(tree.replace_child(parent, old, fragment), Ok(old));
         assert_eq!(tree.children(parent), Ok(&[before, bold, italic, after][..]));
         assert!(tree.children(fragment).expect("fragment remains live").is_empty());
         assert_eq!(tree.parent(old), Ok(None));
