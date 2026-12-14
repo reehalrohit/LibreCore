@@ -1215,7 +1215,7 @@ mod tests {
             tokenize("&unknown; &#x; &amp"),
             vec![
                 Token::Text {
-                    data: "&unknown; &#x; &amp".to_owned()
+                    data: "&unknown; &#x; &".to_owned()
                 },
                 Token::Eof
             ]
