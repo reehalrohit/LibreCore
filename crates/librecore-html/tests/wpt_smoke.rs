@@ -171,8 +171,8 @@ fn wpt_fixture_doctype_token_is_retained_by_tokenizer() {
         ]
     );
 
-    let tree = parse_to_dom_tree("<!DOCTYPE html><p>document</p>")
-        .expect("doctype fixture input parses");
+    let tree =
+        parse_to_dom_tree("<!DOCTYPE html><p>document</p>").expect("doctype fixture input parses");
     let children = tree
         .children(tree.document_node())
         .expect("Document is valid");
