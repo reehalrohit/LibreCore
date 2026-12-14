@@ -109,7 +109,10 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     append_arena_node(&mut tree, document, &open_elements, comment)?;
                 }
                 Token::Text { data }
-                    if open_elements.last().copied().is_some_and(|current| current != head) =>
+                    if open_elements
+                        .last()
+                        .copied()
+                        .is_some_and(|current| current != head) =>
                 {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
                 }
