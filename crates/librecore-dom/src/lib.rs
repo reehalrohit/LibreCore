@@ -2,7 +2,7 @@
 //! Minimal document tree primitives for the LibreCore engine.
 //!
 //! This crate is an early foundation, not a complete implementation of the DOM standard.
-//! It deliberately provides a limited set of Document, DocumentType, Element, Text and Comment nodes.
+//! It deliberately provides a limited set of Document, DocumentFragment, DocumentType, Element, Text and Comment nodes.
 
 use std::error::Error;
 use std::fmt;
@@ -178,7 +178,6 @@ fn validate_owned_document_sequence(
 
     let mut element_seen = false;
     let mut doctype_seen = false;
-    let mut element_seen_before_doctype = false;
     for node in projected {
         match &node.kind {
             NodeKind::Comment { .. } => {}
@@ -192,7 +191,6 @@ fn validate_owned_document_sequence(
         }
     }
 
-    let _ = element_seen_before_doctype;
     Ok(())
 }
 
@@ -207,8 +205,6 @@ fn validate_owned_fragment_children(children: &[Node]) -> Result<(), DomError> {
     }
     Ok(())
 }
-
-
 
 impl Node {
     /// Creates an empty document node.
@@ -419,7 +415,7 @@ impl Node {
         }
     }
 
-    /// Appends a child to a document or element node.
+    /// Appends a child to a Document, DocumentFragment or Element node.
     ///
     /// This implements only the basic container rule. Full DOM hierarchy constraints and HTML
     /// tree-construction rules will be implemented in later stages.
@@ -427,7 +423,7 @@ impl Node {
         self.insert_child(self.children.len(), child)
     }
 
-    /// Inserts a child before the given index. The index may equal the child count.
+    /// Inserts a child before the given index. DocumentFragment children are spliced in order.
     pub fn insert_child(&mut self, index: usize, child: Node) -> Result<(), DomError> {
         let is_container = matches!(
             self.kind,
