@@ -842,7 +842,7 @@ mod tests {
             tokenize("&#x80; &#130; &#x9F; &#x81;"),
             vec![
                 Token::Text {
-                    data: "€ ‚ Ÿ \\u{0081}".to_owned()
+                    data: "€ ‚ Ÿ \u{0081}".to_owned()
                 },
                 Token::Eof
             ]
