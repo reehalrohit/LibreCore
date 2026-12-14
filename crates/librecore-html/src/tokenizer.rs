@@ -608,15 +608,81 @@ fn decode_reference_at(
         return decode_numeric_reference(characters, ampersand);
     }
 
-    // This is a deliberately small named-reference table. The entries without semicolons
-    // are the legacy forms in this subset; the full WHATWG table contains many more entries.
-    const NAMED_REFERENCES: [(&str, char, bool); 11] = [
+    // A curated, single-code-point subset of named references. Multi-code-point entries and
+    // the complete WHATWG entity table are intentionally not represented by this table.
+    // Entries without semicolons are the legacy names that have special attribute ambiguity rules.
+    const NAMED_REFERENCES: &[(&str, char, bool)] = &[
         ("amp;", '&', false),
         ("lt;", '<', false),
         ("gt;", '>', false),
         ("quot;", '"', false),
         ("apos;", '\'', false),
         ("nbsp;", '\u{00a0}', false),
+        ("copy;", '\u{00a9}', false),
+        ("reg;", '\u{00ae}', false),
+        ("trade;", '\u{2122}', false),
+        ("hellip;", '\u{2026}', false),
+        ("mdash;", '\u{2014}', false),
+        ("ndash;", '\u{2013}', false),
+        ("lsquo;", '\u{2018}', false),
+        ("rsquo;", '\u{2019}', false),
+        ("ldquo;", '\u{201c}', false),
+        ("rdquo;", '\u{201d}', false),
+        ("bull;", '\u{2022}', false),
+        ("middot;", '\u{00b7}', false),
+        ("euro;", '\u{20ac}', false),
+        ("cent;", '\u{00a2}', false),
+        ("pound;", '\u{00a3}', false),
+        ("yen;", '\u{00a5}', false),
+        ("sect;", '\u{00a7}', false),
+        ("para;", '\u{00b6}', false),
+        ("deg;", '\u{00b0}', false),
+        ("plusmn;", '\u{00b1}', false),
+        ("times;", '\u{00d7}', false),
+        ("divide;", '\u{00f7}', false),
+        ("micro;", '\u{00b5}', false),
+        ("frac12;", '\u{00bd}', false),
+        ("frac14;", '\u{00bc}', false),
+        ("frac34;", '\u{00be}', false),
+        ("sup1;", '\u{00b9}', false),
+        ("sup2;", '\u{00b2}', false),
+        ("sup3;", '\u{00b3}', false),
+        ("Agrave;", '\u{00c0}', false),
+        ("Aacute;", '\u{00c1}', false),
+        ("Acirc;", '\u{00c2}', false),
+        ("Atilde;", '\u{00c3}', false),
+        ("Auml;", '\u{00c4}', false),
+        ("Aring;", '\u{00c5}', false),
+        ("AElig;", '\u{00c6}', false),
+        ("Ccedil;", '\u{00c7}', false),
+        ("Egrave;", '\u{00c8}', false),
+        ("Eacute;", '\u{00c9}', false),
+        ("Euml;", '\u{00cb}', false),
+        ("Iacute;", '\u{00cd}', false),
+        ("Ntilde;", '\u{00d1}', false),
+        ("Oacute;", '\u{00d3}', false),
+        ("Ouml;", '\u{00d6}', false),
+        ("Uacute;", '\u{00da}', false),
+        ("Uuml;", '\u{00dc}', false),
+        ("szlig;", '\u{00df}', false),
+        ("agrave;", '\u{00e0}', false),
+        ("aacute;", '\u{00e1}', false),
+        ("acirc;", '\u{00e2}', false),
+        ("atilde;", '\u{00e3}', false),
+        ("auml;", '\u{00e4}', false),
+        ("aring;", '\u{00e5}', false),
+        ("aelig;", '\u{00e6}', false),
+        ("ccedil;", '\u{00e7}', false),
+        ("egrave;", '\u{00e8}', false),
+        ("eacute;", '\u{00e9}', false),
+        ("ecirc;", '\u{00ea}', false),
+        ("euml;", '\u{00eb}', false),
+        ("iacute;", '\u{00ed}', false),
+        ("ntilde;", '\u{00f1}', false),
+        ("oacute;", '\u{00f3}', false),
+        ("ouml;", '\u{00f6}', false),
+        ("uacute;", '\u{00fa}', false),
+        ("uuml;", '\u{00fc}', false),
         ("amp", '&', true),
         ("lt", '<', true),
         ("gt", '>', true),
@@ -624,7 +690,7 @@ fn decode_reference_at(
         ("nbsp", '\u{00a0}', true),
     ];
 
-    for (name, value, legacy_without_semicolon) in NAMED_REFERENCES {
+    for &(name, value, legacy_without_semicolon) in NAMED_REFERENCES {
         let end = next + name.chars().count();
         if characters
             .get(next..end)
@@ -854,6 +920,37 @@ mod tests {
                 },
                 Token::Text {
                     data: "tail".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_common_semicolon_terminated_named_references() {
+        assert_eq!(
+            tokenize("&copy; &reg; &trade; &hellip; &mdash; &eacute; &euro;"),
+            vec![
+                Token::Text {
+                    data: "\u{00a9} \u{00ae} \u{2122} \u{2026} \u{2014} \u{00e9} \u{20ac}".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn named_references_decode_in_attributes_without_changing_legacy_ambiguity() {
+        assert_eq!(
+            tokenize("<a title='&copy; &ampx &amp='>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("\u{00a9} &ampx &amp=".to_owned())
+                    }],
+                    self_closing: false,
                 },
                 Token::Eof,
             ]
