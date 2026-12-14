@@ -346,7 +346,10 @@ impl Node {
                     _ => return Err(DomError::InvalidDocumentStructure),
                 }
                 if matches!(&child.kind, NodeKind::Element { .. })
-                    && self.children.iter().any(|node| matches!(&node.kind, NodeKind::Element { .. }))
+                    && self
+                        .children
+                        .iter()
+                        .any(|node| matches!(&node.kind, NodeKind::Element { .. }))
                 {
                     return Err(DomError::InvalidDocumentStructure);
                 }
