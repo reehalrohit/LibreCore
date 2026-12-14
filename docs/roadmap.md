@@ -26,6 +26,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Create an implied `html` document element and merge attributes from an explicit `html` start tag.
 - [x] Enforce the initial Document child constraints in owned and arena mutation APIs (comments plus at most one element; no Text or nested Document nodes).
 - [x] Add validated owned-node child replacement and regression coverage for Document replacement.
+- [x] Add DocumentFragment containers to owned and arena DOM trees, with splice-on-insert/replace semantics and validation before Document mutation.
 - [x] Add an initial insertion-mode state machine for BeforeHead, InHead, AfterHead and partial InBody, including implied head/body elements.
 - [x] Add an initial table insertion-mode slice for table sections, rows, cells, captions and column groups, with basic nested-table mode restoration.
 - [x] Add bounded foster parenting for non-whitespace table text and fostered elements, with malformed table recovery tests.
