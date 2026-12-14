@@ -732,6 +732,34 @@ mod tests {
     }
 
     #[test]
+    fn explicit_document_element_attributes_merge_into_implied_elements() {
+        let document = parse(
+            "<html lang='en'><head id='metadata'></head><body class='content'><p>ready</p></body></html>",
+        );
+        let html = html_element(&document);
+        let NodeKind::Element { attributes, .. } = html.kind() else {
+            panic!("expected html element");
+        };
+        assert_eq!(attributes[0].name, "lang");
+        assert_eq!(attributes[0].value, "en");
+
+        let head = head_element(&document);
+        let NodeKind::Element { attributes, .. } = head.kind() else {
+            panic!("expected head element");
+        };
+        assert_eq!(attributes[0].name, "id");
+        assert_eq!(attributes[0].value, "metadata");
+
+        let body = body_element(&document);
+        let NodeKind::Element { attributes, .. } = body.kind() else {
+            panic!("expected body element");
+        };
+        assert_eq!(attributes[0].name, "class");
+        assert_eq!(attributes[0].value, "content");
+        assert_eq!(element_name(&body.children()[0]), Some("p"));
+    }
+
+    #[test]
     fn explicit_head_content_is_constructed_before_the_body() {
         let document = parse("<title>page</title><p>content</p>");
         let head = head_element(&document);
