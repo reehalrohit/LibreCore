@@ -62,7 +62,8 @@ fn wpt_fixture_repeated_paragraph_input_keeps_tokens_in_source_order() {
     let html = tree
         .children(tree.document_node())
         .expect("Document is valid")[0];
-    let paragraphs = tree.children(html).expect("html element is valid");
+    let body = tree.children(html).expect("html element is valid")[1];
+    let paragraphs = tree.children(body).expect("body element is valid");
     assert_eq!(paragraphs.len(), 2);
     assert_eq!(tree.local_name(paragraphs[0]), Ok("p"));
     assert_eq!(tree.local_name(paragraphs[1]), Ok("p"));
