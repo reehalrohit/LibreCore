@@ -63,6 +63,8 @@ pub enum DomError {
     IndexOutOfBounds,
     /// The operation requires an element node.
     NotAnElement,
+    /// The operation requires a Text or Comment node.
+    NotCharacterData,
     /// A node identifier is stale or does not exist in this tree.
     InvalidNodeId,
     /// The requested parent-child relationship would create an invalid tree.
@@ -83,6 +85,9 @@ impl fmt::Display for DomError {
             }
             Self::IndexOutOfBounds => formatter.write_str("child index is out of bounds"),
             Self::NotAnElement => formatter.write_str("this operation requires an element node"),
+            Self::NotCharacterData => {
+                formatter.write_str("this operation requires a text or comment node")
+            }
             Self::InvalidNodeId => formatter.write_str("the node identifier is stale or invalid"),
             Self::HierarchyRequest => {
                 formatter.write_str("the requested node hierarchy is invalid")
@@ -180,6 +185,37 @@ impl Node {
         match &self.kind {
             NodeKind::Element { attributes, .. } => Ok(attributes),
             _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Returns the data stored by a Text or Comment node.
+    pub fn character_data(&self) -> Result<&str, DomError> {
+        match &self.kind {
+            NodeKind::Text { data } | NodeKind::Comment { data } => Ok(data),
+            _ => Err(DomError::NotCharacterData),
+        }
+    }
+
+    /// Replaces the data stored by a Text or Comment node.
+    pub fn set_character_data(&mut self, data: impl Into<String>) -> Result<(), DomError> {
+        let data = data.into();
+        match &mut self.kind {
+            NodeKind::Text { data: current } | NodeKind::Comment { data: current } => {
+                *current = data;
+                Ok(())
+            }
+            _ => Err(DomError::NotCharacterData),
+        }
+    }
+
+    /// Appends data to a Text or Comment node.
+    pub fn append_character_data(&mut self, suffix: &str) -> Result<(), DomError> {
+        match &mut self.kind {
+            NodeKind::Text { data } | NodeKind::Comment { data } => {
+                data.push_str(suffix);
+                Ok(())
+            }
+            _ => Err(DomError::NotCharacterData),
         }
     }
 
@@ -448,6 +484,46 @@ mod tests {
         assert_eq!(comment.text_content(), Some("comment data".to_owned()));
         assert_eq!(empty_element.text_content(), Some(String::new()));
         assert_eq!(document.text_content(), None);
+    }
+
+    #[test]
+    fn text_and_comment_character_data_can_be_read_replaced_and_appended() {
+        let mut text = Node::text("first");
+        let mut comment = Node::comment("note");
+
+        assert_eq!(text.character_data(), Ok("first"));
+        text.append_character_data(" second")
+            .expect("text data can be appended");
+        assert_eq!(text.character_data(), Ok("first second"));
+        text.set_character_data("replacement")
+            .expect("text data can be replaced");
+        assert_eq!(text.character_data(), Ok("replacement"));
+
+        comment
+            .append_character_data(" updated")
+            .expect("comment data can be appended");
+        assert_eq!(comment.character_data(), Ok("note updated"));
+        comment
+            .set_character_data("final")
+            .expect("comment data can be replaced");
+        assert_eq!(comment.character_data(), Ok("final"));
+    }
+
+    #[test]
+    fn character_data_operations_reject_document_and_element_nodes() {
+        let mut document = Node::document();
+        let mut element = Node::element("div", vec![]);
+
+        assert_eq!(document.character_data(), Err(DomError::NotCharacterData));
+        assert_eq!(
+            document.set_character_data("value"),
+            Err(DomError::NotCharacterData)
+        );
+        assert_eq!(
+            element.append_character_data("value"),
+            Err(DomError::NotCharacterData)
+        );
+        assert_eq!(element.character_data(), Err(DomError::NotCharacterData));
     }
 
     #[test]

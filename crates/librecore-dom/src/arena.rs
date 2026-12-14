@@ -119,6 +119,45 @@ impl DomTree {
         Ok(&self.node(id)?.kind)
     }
 
+    /// Returns the data stored by a Text or Comment node.
+    pub fn character_data(&self, id: NodeId) -> Result<&str, DomError> {
+        match &self.node(id)?.kind {
+            NodeKind::Text { data } | NodeKind::Comment { data } => Ok(data),
+            _ => Err(DomError::NotCharacterData),
+        }
+    }
+
+    /// Replaces the data stored by a Text or Comment node.
+    pub fn set_character_data(
+        &mut self,
+        id: NodeId,
+        data: impl Into<String>,
+    ) -> Result<(), DomError> {
+        let data = data.into();
+        match &mut self.node_mut(id)?.kind {
+            NodeKind::Text { data: current } | NodeKind::Comment { data: current } => {
+                *current = data;
+                Ok(())
+            }
+            _ => Err(DomError::NotCharacterData),
+        }
+    }
+
+    /// Appends data to a Text or Comment node.
+    pub fn append_character_data(
+        &mut self,
+        id: NodeId,
+        suffix: &str,
+    ) -> Result<(), DomError> {
+        match &mut self.node_mut(id)?.kind {
+            NodeKind::Text { data } | NodeKind::Comment { data } => {
+                data.push_str(suffix);
+                Ok(())
+            }
+            _ => Err(DomError::NotCharacterData),
+        }
+    }
+
     /// Returns an element's local name.
     pub fn local_name(&self, id: NodeId) -> Result<&str, DomError> {
         match &self.node(id)?.kind {
@@ -484,6 +523,56 @@ mod tests {
         assert_eq!(
             tree.remove_attribute(document, "id"),
             Err(DomError::NotAnElement)
+        );
+    }
+
+    #[test]
+    fn arena_character_data_can_be_read_replaced_and_appended() {
+        let mut tree = DomTree::new();
+        let text = tree.create_text("first").expect("text is allocated");
+        let comment = tree
+            .create_comment("note")
+            .expect("comment is allocated");
+
+        assert_eq!(tree.character_data(text), Ok("first"));
+        tree.append_character_data(text, " second")
+            .expect("text data can be appended");
+        assert_eq!(tree.character_data(text), Ok("first second"));
+        tree.set_character_data(text, "replacement")
+            .expect("text data can be replaced");
+        assert_eq!(tree.character_data(text), Ok("replacement"));
+
+        tree.append_character_data(comment, " updated")
+            .expect("comment data can be appended");
+        assert_eq!(tree.character_data(comment), Ok("note updated"));
+        tree.set_character_data(comment, "final")
+            .expect("comment data can be replaced");
+        assert_eq!(tree.character_data(comment), Ok("final"));
+    }
+
+    #[test]
+    fn arena_character_data_rejects_document_and_element_nodes() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let element = tree
+            .create_element("div", vec![])
+            .expect("element is allocated");
+
+        assert_eq!(
+            tree.character_data(document),
+            Err(DomError::NotCharacterData)
+        );
+        assert_eq!(
+            tree.set_character_data(document, "value"),
+            Err(DomError::NotCharacterData)
+        );
+        assert_eq!(
+            tree.append_character_data(element, "value"),
+            Err(DomError::NotCharacterData)
+        );
+        assert_eq!(
+            tree.character_data(element),
+            Err(DomError::NotCharacterData)
         );
     }
 
