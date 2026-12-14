@@ -26,6 +26,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Read-only element metadata and basic `text_content()` access for supported node kinds.
 - [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
 - [x] Add a parallel arena-backed HTML tree-builder entry point with regression coverage.
+- [x] Differential tests verify owned and arena parser tree equivalence across the supported HTML subset.
 - [ ] Make `DomTree` the canonical HTML parser output and retire the legacy owned-tree builder once external API migration is completed.
 - [ ] Complete DOM hierarchy constraints and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.

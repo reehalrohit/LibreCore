@@ -363,9 +363,27 @@ fn is_void_element(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use librecore_dom::{Node, NodeKind};
+    use librecore_dom::{DomTree, Node, NodeId, NodeKind};
 
     use super::{parse, parse_to_dom_tree};
+
+    #[test]
+    fn arena_and_owned_parsers_match_on_their_shared_html_subset() {
+        let samples = [
+            "<!doctype html><html lang='en'><body><!--top--><p id='intro'>Hello <em>world</em>!</p></body></html>",
+            "<p>first<div>second</div><p>third</p>",
+            "<ul><li>one<li><strong>two</ul>",
+            "<dl><dt>term<dd>definition<dt>next</dl>",
+            "<input disabled='first' disabled='second'><br/><img src=x />tail",
+            "</missing><div><span>recovered",
+        ];
+
+        for input in samples {
+            let owned = parse(input);
+            let arena = parse_to_dom_tree(input).expect("arena parser accepts this HTML subset");
+            assert_tree_equivalent(&owned, &arena, arena.document_node());
+        }
+    }
 
     #[test]
     fn arena_parser_builds_nested_elements_with_attributes_and_text() {
@@ -414,6 +432,21 @@ mod tests {
         assert_eq!(tree.local_name(items[1]), Ok("li"));
         assert_eq!(tree.text_content(items[0]), Ok(Some("one".to_owned())));
         assert_eq!(tree.text_content(items[1]), Ok(Some("two".to_owned())));
+    }
+
+    fn assert_tree_equivalent(owned: &Node, arena: &DomTree, arena_id: NodeId) {
+        assert_eq!(
+            owned.kind(),
+            arena.node_kind(arena_id).expect("arena node identifier is valid")
+        );
+
+        let owned_children = owned.children();
+        let arena_children = arena.children(arena_id).expect("arena node is valid");
+        assert_eq!(owned_children.len(), arena_children.len());
+
+        for (owned_child, arena_child) in owned_children.iter().zip(arena_children.iter()) {
+            assert_tree_equivalent(owned_child, arena, *arena_child);
+        }
     }
 
     fn element_name(node: &Node) -> Option<&str> {
