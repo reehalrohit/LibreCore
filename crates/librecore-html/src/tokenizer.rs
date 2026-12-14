@@ -296,7 +296,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
 
     while *cursor < characters.len()
         && !is_html_whitespace(characters[*cursor])
-        && !matches!(characters[*cursor], '/' | '>')
+        && characters[*cursor] != '>'
     {
         *cursor += 1;
     }
@@ -317,7 +317,7 @@ fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
 
     while *cursor < characters.len()
         && !is_html_whitespace(characters[*cursor])
-        && characters[*cursor] != '>'
+        && !matches!(characters[*cursor], '/' | '>')
     {
         *cursor += 1;
     }
