@@ -218,9 +218,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
             },
             InsertionMode::InRow => match token {
-                Token::StartTag { name, attributes, .. }
-                    if matches!(name.as_str(), "td" | "th") =>
-                {
+                Token::StartTag {
+                    name, attributes, ..
+                } if matches!(name.as_str(), "td" | "th") => {
                     push_table_element(&mut tree, &mut open_elements, name, attributes)?;
                     mode = InsertionMode::InCell;
                 }
