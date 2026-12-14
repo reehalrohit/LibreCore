@@ -239,6 +239,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     }
                     close_arena_element("p", &mut tree, document, &mut open_elements)?;
                 }
+                Token::EndTag { name } if name == "br" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, "br", &[])?;
+                }
                 Token::EndTag { name } => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
                 }
@@ -348,10 +351,13 @@ fn insert_body_element(
         close_arena_element("p", tree, document, open_elements)?;
     }
     if name == "li" {
-        close_arena_element("li", tree, document, open_elements)?;
+        close_arena_list_item(tree, document, open_elements)?;
     }
     if matches!(name, "dt" | "dd") {
         close_arena_definition_item(tree, document, open_elements)?;
+    }
+    if is_heading(name) {
+        close_arena_heading(tree, document, open_elements)?;
     }
 
     let element = tree.create_element(name, dom_attributes(attributes))?;
@@ -434,24 +440,62 @@ fn finish_arena_open_elements(
     Ok(())
 }
 
+fn close_arena_list_item(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<(), DomError> {
+    for node in open_elements.iter().rev() {
+        let name = tree.local_name(*node)?;
+        if name == "li" {
+            return close_arena_element("li", tree, document, open_elements);
+        }
+        if matches!(
+            name,
+            "applet" | "caption" | "html" | "marquee" | "object" | "ol" | "table" | "template" | "td" | "th" | "ul"
+        ) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn close_arena_definition_item(
     tree: &mut DomTree,
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
-    let mut name = None;
     for node in open_elements.iter().rev() {
-        let local_name = tree.local_name(*node)?;
-        if matches!(local_name, "dt" | "dd") {
-            name = Some(local_name.to_owned());
+        let name = tree.local_name(*node)?;
+        if matches!(name, "dt" | "dd") {
+            return close_arena_element(name, tree, document, open_elements);
+        }
+        if matches!(name, "div" | "dl" | "html" | "table" | "td" | "th") {
             break;
         }
     }
+    Ok(())
+}
 
-    if let Some(name) = name {
-        close_arena_element(&name, tree, document, open_elements)?;
+fn close_arena_heading(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<(), DomError> {
+    for node in open_elements.iter().rev() {
+        let name = tree.local_name(*node)?;
+        if is_heading(name) {
+            return close_arena_element(name, tree, document, open_elements);
+        }
+        if matches!(name, "address" | "div" | "p" | "table" | "td" | "th") {
+            break;
+        }
     }
     Ok(())
+}
+
+fn is_heading(name: &str) -> bool {
+    matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
 fn closes_paragraph(name: &str) -> bool {
@@ -543,6 +587,38 @@ mod tests {
 
     fn body_element(document: &Node) -> &Node {
         element_named(html_element(document), "body")
+    }
+
+    #[test]
+    fn nested_list_items_do_not_close_the_outer_list_item() {
+        let document = parse("<ul><li>outer<ul><li>inner</ul>tail</ul>");
+        let outer_list = element_named(body_element(&document), "ul");
+        let outer_item = element_named(outer_list, "li");
+        let inner_list = element_named(outer_item, "ul");
+        let inner_item = element_named(inner_list, "li");
+        assert_eq!(outer_item.text_content(), Some("outerinnertail".to_owned()));
+        assert_eq!(inner_item.text_content(), Some("inner".to_owned()));
+    }
+
+    #[test]
+    fn starting_a_new_heading_closes_the_previous_heading() {
+        let document = parse("<h1>first<h2>second");
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert_eq!(element_name(&body.children()[0]), Some("h1"));
+        assert_eq!(element_name(&body.children()[1]), Some("h2"));
+        assert_eq!(body.children()[0].text_content(), Some("first".to_owned()));
+        assert_eq!(body.children()[1].text_content(), Some("second".to_owned()));
+    }
+
+    #[test]
+    fn br_end_tag_is_recovered_as_a_start_tag() {
+        let document = parse("before</br>after");
+        let children = body_element(&document).children();
+        assert_eq!(children.len(), 3);
+        assert!(matches!(children[0].kind(), NodeKind::Text { data } if data == "before"));
+        assert_eq!(element_name(&children[1]), Some("br"));
+        assert!(matches!(children[2].kind(), NodeKind::Text { data } if data == "after"));
     }
 
     #[test]
