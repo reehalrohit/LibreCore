@@ -348,10 +348,17 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
             None
         };
 
-        attributes.push(Attribute {
-            name: attribute_name,
-            value,
-        });
+        // HTML tokenization keeps the first occurrence of a duplicate attribute name.
+        // Names are normalized before comparison, so ASCII case variants are duplicates too.
+        if !attributes
+            .iter()
+            .any(|attribute: &Attribute| attribute.name == attribute_name)
+        {
+            attributes.push(Attribute {
+                name: attribute_name,
+                value,
+            });
+        }
     }
 }
 
@@ -563,6 +570,30 @@ mod tests {
                         value: Some("x".to_owned())
                     }],
                     self_closing: true
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_only_the_first_duplicate_attribute_after_name_normalization() {
+        assert_eq!(
+            tokenize("<input ID='first' id='second' disabled DISABLED='false'>"),
+            vec![
+                Token::StartTag {
+                    name: "input".to_owned(),
+                    attributes: vec![
+                        Attribute {
+                            name: "id".to_owned(),
+                            value: Some("first".to_owned())
+                        },
+                        Attribute {
+                            name: "disabled".to_owned(),
+                            value: None
+                        }
+                    ],
+                    self_closing: false
                 },
                 Token::Eof
             ]
