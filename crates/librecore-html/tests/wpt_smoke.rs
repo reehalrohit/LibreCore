@@ -232,4 +232,3 @@ fn wpt_fixture_script_and_title_remain_in_head_after_unrelated_end_tag() {
     assert_eq!(tree.local_name(body_children[0]), Ok("p"));
     assert_eq!(tree.local_name(body_children[1]), Ok("p"));
 }
-
