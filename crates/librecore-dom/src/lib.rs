@@ -372,6 +372,41 @@ impl Node {
         }
     }
 
+    /// Replaces the child at the given index and returns the detached previous child.
+    ///
+    /// Document replacements are validated before mutation: only comments and a single element
+    /// are permitted as children. Element parents reject Document nodes.
+    pub fn replace_child(&mut self, index: usize, child: Node) -> Result<Node, DomError> {
+        if index >= self.children.len() {
+            return Err(DomError::IndexOutOfBounds);
+        }
+
+        match self.kind {
+            NodeKind::Document => {
+                match &child.kind {
+                    NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
+                    _ => return Err(DomError::InvalidDocumentStructure),
+                }
+                let has_other_element = self.children.iter().enumerate().any(|(position, node)| {
+                    position != index && matches!(&node.kind, NodeKind::Element { .. })
+                });
+                if matches!(&child.kind, NodeKind::Element { .. }) && has_other_element {
+                    return Err(DomError::InvalidDocumentStructure);
+                }
+            }
+            NodeKind::Element { .. } => {
+                if matches!(&child.kind, NodeKind::Document) {
+                    return Err(DomError::HierarchyRequest);
+                }
+            }
+            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+                return Err(DomError::ChildrenNotAllowed);
+            }
+        }
+
+        Ok(std::mem::replace(&mut self.children[index], child))
+    }
+
     /// Removes and returns the child at the given index.
     pub fn remove_child(&mut self, index: usize) -> Result<Node, DomError> {
         match self.kind {
