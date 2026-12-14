@@ -31,7 +31,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Add an initial table insertion-mode slice for table sections, rows, cells, captions and column groups, with basic nested-table mode restoration.
 - [x] Add bounded foster parenting for non-whitespace table text and fostered elements, with malformed table recovery tests.
 - [x] Preserve foster-parented element descendants and end-of-input placement; prevent row, cell and section end tags from crossing table scope boundaries.
-- [x] Add an initial select insertion mode for option/optgroup closure, nested-select recovery, input/textarea reprocessing and `hr` insertion, with parser regression tests.
+- [x] Add initial select and select-in-table insertion modes for option/optgroup closure, nested-select recovery, input/textarea reprocessing, `hr` insertion and table-token reprocessing, with parser regression tests.
 - [ ] Complete standards-oriented HTML tree construction, including initial/doctype modes, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
