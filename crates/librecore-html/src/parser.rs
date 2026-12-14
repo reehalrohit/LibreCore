@@ -592,14 +592,16 @@ mod tests {
     fn retains_comments_and_ignores_doctype_in_the_minimal_dom() {
         let document = parse("<!--top--><div><!--nested-->text</div>");
 
-        assert_eq!(document.children().len(), 2);
+        assert_eq!(document.children().len(), 1);
+        let html = &document.children()[0];
+        assert_eq!(element_name(html), Some("html"));
         assert_eq!(
-            document.children()[0].kind(),
+            html.children()[0].kind(),
             &NodeKind::Comment {
                 data: "top".to_owned()
             }
         );
-        let div = &document.children()[1];
+        let div = &html.children()[1];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(
             div.children()[0].kind(),
