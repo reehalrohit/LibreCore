@@ -64,7 +64,7 @@ pub fn tokenize(input: &str) -> Vec<Token> {
     while cursor < characters.len() {
         if starts_with_ascii_case_insensitive(&characters, cursor, "<!--") {
             tokens.push(parse_comment(&characters, &mut cursor));
-        } else if starts_with_ascii_case_insensitive(&characters, cursor, "<!doctype") {
+        } else if is_doctype_start(&characters, cursor) {
             tokens.push(parse_doctype(&characters, &mut cursor));
         } else if is_end_tag_start(&characters, cursor) {
             tokens.push(parse_end_tag(&characters, &mut cursor));
@@ -134,9 +134,19 @@ fn is_end_tag_start(characters: &[char], cursor: usize) -> bool {
             .is_some_and(|character| character.is_ascii_alphabetic())
 }
 
+fn is_doctype_start(characters: &[char], cursor: usize) -> bool {
+    if !starts_with_ascii_case_insensitive(characters, cursor, "<!doctype") {
+        return false;
+    }
+
+    characters
+        .get(cursor + "<!doctype".len())
+        .is_some_and(|character| character.is_ascii_whitespace() || *character == '>')
+}
+
 fn is_markup_start(characters: &[char], cursor: usize) -> bool {
     starts_with_ascii_case_insensitive(characters, cursor, "<!--")
-        || starts_with_ascii_case_insensitive(characters, cursor, "<!doctype")
+        || is_doctype_start(characters, cursor)
         || is_start_tag_start(characters, cursor)
         || is_end_tag_start(characters, cursor)
 }
@@ -830,6 +840,74 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn does_not_treat_a_doctype_prefix_without_a_boundary_as_a_declaration() {
+        assert_eq!(
+            tokenize("<!doctypefoo>"),
+            vec![
+                Token::Text {
+                    data: "<!doctypefoo>".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn accepts_case_insensitive_doctype_keyword_with_a_valid_boundary() {
+        assert_eq!(
+            tokenize("<!DoCtYpE html>"),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_incomplete_tag_openers_as_text_and_recovers_at_later_markup() {
+        assert_eq!(
+            tokenize("before < not-a-tag <p>after</p>"),
+            vec![
+                Token::Text {
+                    data: "before < not-a-tag ".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn emits_a_truncated_start_tag_at_end_of_input_without_panicking() {
+        assert_eq!(
+            tokenize("<a title='unfinished"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("unfinished".to_owned())
+                    }],
+                    self_closing: false
                 },
                 Token::Eof
             ]
