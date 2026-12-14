@@ -230,6 +230,15 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
                 Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
+                Token::EndTag { name } if name == "p" => {
+                    if !open_elements.iter().any(|node| {
+                        matches!(tree.local_name(*node), Ok(local_name) if local_name == "p")
+                    }) {
+                        let paragraph = tree.create_element("p", Vec::new())?;
+                        open_elements.push(paragraph);
+                    }
+                    close_arena_element("p", &mut tree, document, &mut open_elements)?;
+                }
                 Token::EndTag { name } => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
                 }
@@ -534,6 +543,31 @@ mod tests {
 
     fn body_element(document: &Node) -> &Node {
         element_named(html_element(document), "body")
+    }
+
+    #[test]
+    fn unmatched_paragraph_end_tag_reconstructs_an_empty_paragraph() {
+        let document = parse("<div></p>");
+        let body = body_element(&document);
+        let div = element_named(body, "div");
+        let paragraph = element_named(div, "p");
+        assert!(paragraph.children().is_empty());
+    }
+
+    #[test]
+    fn unmatched_end_tags_do_not_discard_following_content() {
+        let document = parse("<div><span>inside</missing></div></p><p>after</p>");
+        let body = body_element(&document);
+        let div = element_named(body, "div");
+        let span = element_named(div, "span");
+        assert_eq!(span.text_content(), "inside");
+        let paragraphs: Vec<_> = body
+            .children()
+            .iter()
+            .filter(|node| super::tests::element_name(node) == Some("p"))
+            .collect();
+        assert_eq!(paragraphs.len(), 2);
+        assert_eq!(paragraphs[1].text_content(), "after");
     }
 
     #[test]
