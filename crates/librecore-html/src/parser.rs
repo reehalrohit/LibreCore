@@ -1321,6 +1321,73 @@ mod tests {
     }
 
     #[test]
+    fn select_option_and_optgroup_elements_close_in_the_right_order() {
+        let document = parse(
+            "<select><option>one<option>two<optgroup><option>three</optgroup></select><p>end</p>",
+        );
+        let body = body_element(&document);
+        let select = element_named(body, "select");
+        let children = select.children();
+        assert_eq!(children.len(), 3);
+        assert_eq!(element_name(&children[0]), Some("option"));
+        assert_eq!(children[0].text_content(), Some("one".to_owned()));
+        assert_eq!(element_name(&children[1]), Some("option"));
+        assert_eq!(children[1].text_content(), Some("two".to_owned()));
+        assert_eq!(element_name(&children[2]), Some("optgroup"));
+        let option = element_named(&children[2], "option");
+        assert_eq!(option.text_content(), Some("three".to_owned()));
+        assert_eq!(
+            element_name(body.children().last().expect("trailing p exists")),
+            Some("p")
+        );
+    }
+
+    #[test]
+    fn nested_select_start_tag_closes_the_active_select_and_is_ignored() {
+        let document = parse("<select><option>one<select>ignored</select><p>after</p>");
+        let body = body_element(&document);
+        let select = element_named(body, "select");
+        assert_eq!(select.children().len(), 1);
+        assert_eq!(select.children()[0].text_content(), Some("one".to_owned()));
+        assert!(matches!(
+            body.children()[1].kind(),
+            NodeKind::Text { data } if data == "ignored"
+        ));
+        assert_eq!(element_name(&body.children()[2]), Some("p"));
+    }
+
+    #[test]
+    fn input_start_tag_closes_select_and_is_reprocessed_in_body() {
+        let document = parse("<select><option>one<input id='after'>tail");
+        let body = body_element(&document);
+        let select = element_named(body, "select");
+        assert_eq!(select.children().len(), 1);
+        assert_eq!(select.children()[0].text_content(), Some("one".to_owned()));
+        let input = element_named(body, "input");
+        assert_eq!(input.get_attribute("id"), Ok(Some("after")));
+        assert!(matches!(
+            body.children().last().expect("tail text is present").kind(),
+            NodeKind::Text { data } if data == "tail"
+        ));
+    }
+
+    #[test]
+    fn select_inside_table_returns_to_table_mode_when_closed() {
+        let document =
+            parse("<table><select><option>choose</select><tr><td>row</td></tr></table>");
+        let table = element_named(body_element(&document), "table");
+        let children = table.children();
+        assert_eq!(children.len(), 2);
+        assert_eq!(element_name(&children[0]), Some("select"));
+        assert_eq!(element_name(&children[1]), Some("tbody"));
+        let option = element_named(&children[0], "option");
+        assert_eq!(option.text_content(), Some("choose".to_owned()));
+        let row = element_named(&children[1], "tr");
+        let cell = element_named(row, "td");
+        assert_eq!(cell.text_content(), Some("row".to_owned()));
+    }
+
+    #[test]
     fn table_rows_cells_and_implicit_sections_are_constructed() {
         let document = parse("<table><tr><td>A</td><th>B</th></tr></table>");
         let table = element_named(body_element(&document), "table");
