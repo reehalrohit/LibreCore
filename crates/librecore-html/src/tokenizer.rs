@@ -612,6 +612,32 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_solidus_in_unquoted_values_from_self_closing_syntax() {
+        assert_eq!(
+            tokenize("<a href=value/><img src=value />"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "href".to_owned(),
+                        value: Some("value/".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::StartTag {
+                    name: "img".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "src".to_owned(),
+                        value: Some("value".to_owned())
+                    }],
+                    self_closing: true
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
     fn preserves_solidus_inside_attribute_names() {
         assert_eq!(
             tokenize("<a data/name='value' another/part=ok>"),
