@@ -296,7 +296,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
 
     while *cursor < characters.len()
         && !is_html_whitespace(characters[*cursor])
-        && characters[*cursor] != '>'
+        && !matches!(characters[*cursor], '/' | '>')
     {
         *cursor += 1;
     }
@@ -617,6 +617,27 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn solidus_terminates_end_tag_name() {
+        assert_eq!(
+            tokenize("</p/><div></div/>"),
+            vec![
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::StartTag {
+                    name: "div".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::EndTag {
+                    name: "div".to_owned()
                 },
                 Token::Eof
             ]
