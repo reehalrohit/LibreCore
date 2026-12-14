@@ -3,6 +3,7 @@
 
 use super::{Attribute, DomError, NodeKind};
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TREE_ID: AtomicU64 = AtomicU64::new(1);
@@ -90,6 +91,136 @@ impl DomTree {
     #[must_use]
     pub const fn document_node(&self) -> NodeId {
         self.document
+    }
+
+    /// Checks the arena's storage and tree relationships.
+    ///
+    /// Detached nodes are permitted. Every live child reference must point to a live node in
+    /// this tree, parent and child links must agree, containers must be valid, and the document
+    /// root must be unique and parentless. The slot free list is checked as part of the audit.
+    pub fn validate_invariants(&self) -> Result<(), DomError> {
+        if self.document.tree_id != self.tree_id
+            || !matches!(self.node(self.document)?.kind, NodeKind::Document)
+            || self.node(self.document)?.parent.is_some()
+        {
+            return Err(DomError::InvariantViolation);
+        }
+
+        let mut free_slots = HashSet::with_capacity(self.free_slots.len());
+        for slot_index in &self.free_slots {
+            if !free_slots.insert(*slot_index) {
+                return Err(DomError::InvariantViolation);
+            }
+
+            let slot = self
+                .slots
+                .get(*slot_index as usize)
+                .ok_or(DomError::InvariantViolation)?;
+            if slot.generation == 0 || slot.generation == u32::MAX || slot.node.is_some() {
+                return Err(DomError::InvariantViolation);
+            }
+        }
+
+        let mut document_count = 0usize;
+        for (slot_index, slot) in self.slots.iter().enumerate() {
+            if slot.generation == 0 {
+                return Err(DomError::InvariantViolation);
+            }
+
+            let Some(node) = slot.node.as_ref() else {
+                if slot.generation != u32::MAX
+                    && !free_slots.contains(&(slot_index as u32))
+                {
+                    return Err(DomError::InvariantViolation);
+                }
+                continue;
+            };
+
+            if free_slots.contains(&(slot_index as u32)) {
+                return Err(DomError::InvariantViolation);
+            }
+
+            let slot_index =
+                u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?;
+            let id = NodeId {
+                tree_id: self.tree_id,
+                slot: slot_index,
+                generation: slot.generation,
+            };
+
+            match &node.kind {
+                NodeKind::Document => {
+                    document_count += 1;
+                    if id != self.document || node.parent.is_some() {
+                        return Err(DomError::InvariantViolation);
+                    }
+                }
+                NodeKind::Element { .. } => {}
+                NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+                    if !node.children.is_empty() {
+                        return Err(DomError::InvariantViolation);
+                    }
+                }
+            }
+
+            let mut unique_children = HashSet::with_capacity(node.children.len());
+            for child_id in &node.children {
+                if !unique_children.insert(*child_id) {
+                    return Err(DomError::InvariantViolation);
+                }
+
+                let child = self.node(*child_id)?;
+                if matches!(child.kind, NodeKind::Document) || child.parent != Some(id) {
+                    return Err(DomError::InvariantViolation);
+                }
+            }
+
+            if let Some(parent_id) = node.parent {
+                let parent = self.node(parent_id)?;
+                if !matches!(parent.kind, NodeKind::Document | NodeKind::Element { .. }) {
+                    return Err(DomError::InvariantViolation);
+                }
+
+                let references = parent
+                    .children
+                    .iter()
+                    .filter(|candidate| **candidate == id)
+                    .count();
+                if references != 1 {
+                    return Err(DomError::InvariantViolation);
+                }
+            }
+        }
+
+        if document_count != 1 {
+            return Err(DomError::InvariantViolation);
+        }
+
+        // A parent cycle would make ancestor traversal and mutation unsafe.
+        for (slot_index, slot) in self.slots.iter().enumerate() {
+            if slot.node.is_none() {
+                continue;
+            }
+
+            let slot_index =
+                u32::try_from(slot_index).map_err(|_| DomError::InvariantViolation)?;
+            let start = NodeId {
+                tree_id: self.tree_id,
+                slot: slot_index,
+                generation: slot.generation,
+            };
+            let mut visited = HashSet::new();
+            let mut current = Some(start);
+
+            while let Some(id) = current {
+                if !visited.insert(id) {
+                    return Err(DomError::InvariantViolation);
+                }
+                current = self.node(id)?.parent;
+            }
+        }
+
+        Ok(())
     }
 
     /// Creates a detached element node.
@@ -692,6 +823,121 @@ mod tests {
 
         assert_eq!(tree.character_data(text), Ok("unchanged"));
         assert!(tree.children(text).expect("text is valid").is_empty());
+    }
+
+    #[test]
+    fn invariant_audit_accepts_attached_and_detached_nodes_after_mutations() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let first_parent = tree
+            .create_element("first", vec![])
+            .expect("first parent is allocated");
+        let second_parent = tree
+            .create_element("second", vec![])
+            .expect("second parent is allocated");
+        let child = tree
+            .create_element("child", vec![])
+            .expect("child is allocated");
+        let text_a = tree.create_text("a").expect("text is allocated");
+        let text_b = tree.create_text("b").expect("text is allocated");
+        let detached = tree
+            .create_comment("detached")
+            .expect("comment is allocated");
+
+        assert_eq!(tree.validate_invariants(), Ok(()));
+        tree.append_child(document, first_parent)
+            .expect("first parent is attached");
+        tree.append_child(document, second_parent)
+            .expect("second parent is attached");
+        tree.append_child(first_parent, child)
+            .expect("child is attached");
+        tree.append_child(child, text_a).expect("first text is attached");
+        tree.append_child(child, text_b).expect("second text is attached");
+        assert_eq!(tree.validate_invariants(), Ok(()));
+
+        tree.append_child(second_parent, child)
+            .expect("child moves to second parent");
+        assert_eq!(tree.validate_invariants(), Ok(()));
+
+        tree.remove_child(second_parent, child)
+            .expect("child is detached");
+        assert_eq!(tree.validate_invariants(), Ok(()));
+
+        tree.append_child(second_parent, child)
+            .expect("child is reattached");
+        tree.normalize(child).expect("child subtree is normalized");
+        assert_eq!(tree.validate_invariants(), Ok(()));
+
+        tree.destroy_subtree(first_parent)
+            .expect("empty first parent is destroyed");
+        assert_eq!(tree.validate_invariants(), Ok(()));
+        assert_eq!(tree.parent(detached), Ok(None));
+    }
+
+    #[test]
+    fn invariant_audit_rejects_broken_parent_child_links() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let child = tree.create_text("child").expect("child is allocated");
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        tree.append_child(parent, child).expect("child is attached");
+
+        tree.node_mut(child)
+            .expect("child is valid")
+            .parent = None;
+
+        assert_eq!(
+            tree.validate_invariants(),
+            Err(DomError::InvariantViolation)
+        );
+    }
+
+    #[test]
+    fn invariant_audit_rejects_duplicate_child_references() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let child = tree.create_text("child").expect("child is allocated");
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        tree.append_child(parent, child).expect("child is attached");
+
+        tree.node_mut(parent)
+            .expect("parent is valid")
+            .children
+            .push(child);
+
+        assert_eq!(
+            tree.validate_invariants(),
+            Err(DomError::InvariantViolation)
+        );
+    }
+
+    #[test]
+    fn invariant_audit_rejects_cycles() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let child = tree
+            .create_element("child", vec![])
+            .expect("child is allocated");
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        tree.append_child(parent, child).expect("child is attached");
+
+        tree.node_mut(parent)
+            .expect("parent is valid")
+            .parent = Some(child);
+
+        assert_eq!(
+            tree.validate_invariants(),
+            Err(DomError::InvariantViolation)
+        );
     }
 
     #[test]

@@ -25,6 +25,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Element attribute lookup, insertion, update and removal in both the owned and arena-backed trees.
 - [x] Read-only element metadata, Text/Comment character-data access and mutation, subtree text normalization, and basic `text_content()` access.
 - [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
+- [x] Whole-tree invariant audit for slot/free-list consistency, parent-child reciprocity, duplicate references and cycles.
 - [x] Add a parallel arena-backed HTML tree-builder entry point with regression coverage.
 - [x] Differential tests verify owned and arena parser tree equivalence across the supported HTML subset.
 - [ ] Make `DomTree` the canonical HTML parser output and retire the legacy owned-tree builder once external API migration is completed.

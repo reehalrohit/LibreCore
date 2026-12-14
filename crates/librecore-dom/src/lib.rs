@@ -75,6 +75,8 @@ pub enum DomError {
     DocumentRootCannotBeRemoved,
     /// The tree has exhausted its 32-bit node slot identifier space.
     NodeIdSpaceExhausted,
+    /// The arena's internal parent, child, slot, or free-list invariants are inconsistent.
+    InvariantViolation,
 }
 
 impl fmt::Display for DomError {
@@ -100,6 +102,9 @@ impl fmt::Display for DomError {
             }
             Self::NodeIdSpaceExhausted => {
                 formatter.write_str("the DOM node identifier space is exhausted")
+            }
+            Self::InvariantViolation => {
+                formatter.write_str("the DOM arena invariant validation failed")
             }
         }
     }
