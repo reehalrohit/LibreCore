@@ -733,8 +733,12 @@ mod tests {
                     }],
                     self_closing: false
                 },
-                Token::Text { data: "text".to_owned() },
-                Token::EndTag { name: "p".to_owned() },
+                Token::Text {
+                    data: "text".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
                 Token::Eof
             ]
         );
