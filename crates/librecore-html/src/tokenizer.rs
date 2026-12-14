@@ -61,7 +61,7 @@ pub fn tokenize(input: &str) -> Vec<Token> {
     // Apply it before tokenization so text, comments, names and attribute values agree.
     let characters: Vec<char> = input
         .chars()
-        .map(|character| if character == '\\0' { '\\u{fffd}' } else { character })
+        .map(|character| if character == '\0' { '\u{fffd}' } else { character })
         .collect();
     let mut cursor = 0;
     let mut tokens = Vec::new();
