@@ -8,11 +8,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_TREE_ID: AtomicU64 = AtomicU64::new(1);
 
 fn next_tree_id() -> u64 {
-    NEXT_TREE_ID
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-            current.checked_add(1)
-        })
-        .expect("DOM tree identifier space exhausted")
+    let mut current = NEXT_TREE_ID.load(Ordering::Relaxed);
+    loop {
+        let next = current
+            .checked_add(1)
+            .expect("DOM tree identifier space exhausted");
+        match NEXT_TREE_ID.compare_exchange_weak(
+            current,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return current,
+            Err(observed) => current = observed,
+        }
+    }
 }
 
 /// A stable handle to a node in a DomTree.
