@@ -489,7 +489,7 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
 }
 
 fn is_tag_name_character(character: char) -> bool {
-    character.is_ascii_alphanumeric() || matches!(character, '-' | ':' | '_')
+    !character.is_ascii_whitespace() && !matches!(character, '/' | '>')
 }
 
 fn skip_whitespace(characters: &[char], cursor: &mut usize) {
@@ -635,6 +635,30 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_replacement_character_and_punctuation_in_tag_and_attribute_names() {
+        assert_eq!(
+            tokenize("<p\0x data.name='value' a\0b='other'>"),
+            vec![
+                Token::StartTag {
+                    name: "p\u{fffd}x".to_owned(),
+                    attributes: vec![
+                        Attribute {
+                            name: "data.name".to_owned(),
+                            value: Some("value".to_owned())
+                        },
+                        Attribute {
+                            name: "a\u{fffd}b".to_owned(),
+                            value: Some("other".to_owned())
+                        }
+                    ],
+                    self_closing: false
                 },
                 Token::Eof
             ]
