@@ -731,14 +731,12 @@ impl DomTree {
         if insertion_index > children.len() {
             return Err(DomError::IndexOutOfBounds);
         }
-        let removed_before = usize::from(
-            replaced.is_some_and(|node| {
-                children
-                    .iter()
-                    .position(|child| *child == node)
-                    .is_some_and(|position| position < insertion_index)
-            }),
-        );
+        let removed_before = usize::from(replaced.is_some_and(|node| {
+            children
+                .iter()
+                .position(|child| *child == node)
+                .is_some_and(|position| position < insertion_index)
+        }));
         let effective_index = insertion_index
             .checked_sub(removed_before)
             .ok_or(DomError::InvalidDocumentStructure)?;
@@ -975,7 +973,9 @@ impl DomTree {
                     match &node.kind {
                         NodeKind::Text { data } => content.push_str(data),
                         NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {}
-                        NodeKind::Element { .. } | NodeKind::Document | NodeKind::DocumentFragment => {
+                        NodeKind::Element { .. }
+                        | NodeKind::Document
+                        | NodeKind::DocumentFragment => {
                             pending.extend(node.children.iter().rev().copied());
                         }
                     }
