@@ -1211,6 +1211,13 @@ mod tests {
             NodeKind::Text { data } if data == "beforeafter"
         ));
         let table = element_named(body, "table");
+        assert!(
+            table
+                .children()
+                .iter()
+                .any(|child| element_name(child) == Some("tbody")),
+            "unexpected table subtree: {table:#?}"
+        );
         let tbody = element_named(table, "tbody");
         let row = element_named(tbody, "tr");
         let cell = element_named(row, "td");
