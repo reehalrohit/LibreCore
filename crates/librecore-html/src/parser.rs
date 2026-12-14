@@ -12,9 +12,10 @@ use crate::tokenizer::{tokenize, Token};
 /// This function combines the limited tokenizer with a basic open-element stack. It supports
 /// ordinary nested elements, text, comments, end-tag ancestor recovery, and HTML void elements.
 /// It does not implement the WHATWG tree-construction insertion modes, implied elements,
-/// foster parenting, adoption-agency algorithm, foreign content, or character-reference decoding.
-/// Self-closing syntax is treated as a leaf by this experimental parser, which differs from
-/// normal HTML handling for non-void HTML elements.
+/// foster parenting, adoption-agency algorithm, foreign content, or the full character-reference
+/// table. The self-closing flag is ignored for ordinary HTML elements, as required by HTML parsing;
+/// only HTML void elements are inserted without remaining open. Foreign-content self-closing
+/// behavior is not implemented.
 #[must_use]
 pub fn parse(input: &str) -> Node {
     let tokens = tokenize(input);
@@ -40,7 +41,7 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
             Token::StartTag {
                 name,
                 attributes,
-                self_closing,
+                self_closing: _,
             } => {
                 let mut seen_names = HashSet::new();
                 let dom_attributes = attributes
@@ -55,7 +56,7 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
                     .collect();
 
                 let element = Node::element(name.clone(), dom_attributes);
-                if *self_closing || is_void_element(name) {
+                if is_void_element(name) {
                     append_node(&mut document, &mut open_elements, element);
                 } else {
                     open_elements.push(element);
@@ -234,6 +235,36 @@ mod tests {
             }
         );
         assert_eq!(element_name(&paragraph.children()[3]), Some("img"));
+    }
+
+    #[test]
+    fn ignores_self_closing_syntax_on_non_void_html_elements() {
+        let document = parse("<div/><span>inside</span><p>after</p>");
+
+        assert_eq!(document.children().len(), 2);
+        let div = &document.children()[0];
+        assert_eq!(element_name(div), Some("div"));
+        assert_eq!(div.children().len(), 1);
+        assert_eq!(element_name(&div.children()[0]), Some("span"));
+        assert_eq!(
+            div.children()[0].children()[0].kind(),
+            &NodeKind::Text {
+                data: "inside".to_owned()
+            }
+        );
+        assert_eq!(element_name(&document.children()[1]), Some("p"));
+    }
+
+    #[test]
+    fn self_closing_flag_does_not_change_void_element_handling() {
+        let document = parse("<div><br/><img src='x'/><span>after</span></div>");
+
+        let div = &document.children()[0];
+        assert_eq!(element_name(div), Some("div"));
+        assert_eq!(div.children().len(), 3);
+        assert_eq!(element_name(&div.children()[0]), Some("br"));
+        assert_eq!(element_name(&div.children()[1]), Some("img"));
+        assert_eq!(element_name(&div.children()[2]), Some("span"));
     }
 
     #[test]
