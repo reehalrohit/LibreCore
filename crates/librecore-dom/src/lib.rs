@@ -649,12 +649,23 @@ mod tests {
         let replaced = document
             .replace_child(1, fragment)
             .expect("fragment replaces the document element");
-        assert!(matches!(replaced.kind(), NodeKind::Element { local_name, .. } if local_name == "old"));
+        assert!(
+            matches!(replaced.kind(), NodeKind::Element { local_name, .. } if local_name == "old")
+        );
         assert_eq!(document.children().len(), 4);
-        assert!(matches!(document.children()[0].kind(), NodeKind::DocumentType { .. }));
-        assert!(matches!(document.children()[1].kind(), NodeKind::Comment { data } if data == "before-root"));
-        assert!(matches!(document.children()[2].kind(), NodeKind::Element { local_name, .. } if local_name == "html"));
-        assert!(matches!(document.children()[3].kind(), NodeKind::Comment { data } if data == "after-root"));
+        assert!(matches!(
+            document.children()[0].kind(),
+            NodeKind::DocumentType { .. }
+        ));
+        assert!(
+            matches!(document.children()[1].kind(), NodeKind::Comment { data } if data == "before-root")
+        );
+        assert!(
+            matches!(document.children()[2].kind(), NodeKind::Element { local_name, .. } if local_name == "html")
+        );
+        assert!(
+            matches!(document.children()[3].kind(), NodeKind::Comment { data } if data == "after-root")
+        );
     }
 
     #[test]
