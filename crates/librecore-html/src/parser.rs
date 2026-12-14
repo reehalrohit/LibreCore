@@ -560,14 +560,14 @@ mod tests {
         let body = body_element(&document);
         let div = element_named(body, "div");
         let span = element_named(div, "span");
-        assert_eq!(span.text_content(), "inside");
+        assert_eq!(span.text_content(), Some("inside".to_owned()));
         let paragraphs: Vec<_> = body
             .children()
             .iter()
-            .filter(|node| super::tests::element_name(node) == Some("p"))
+            .filter(|node| matches!(node.kind(), NodeKind::Element { local_name, .. } if local_name == "p"))
             .collect();
         assert_eq!(paragraphs.len(), 2);
-        assert_eq!(paragraphs[1].text_content(), "after");
+        assert_eq!(paragraphs[1].text_content(), Some("after".to_owned()));
     }
 
     #[test]
