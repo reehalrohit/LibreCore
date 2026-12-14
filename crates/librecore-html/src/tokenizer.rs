@@ -78,16 +78,22 @@ fn special_state_for_tag(name: &str) -> Option<TokenizerState> {
 /// approximations.
 #[must_use]
 pub fn tokenize(input: &str) -> Vec<Token> {
-    let characters: Vec<char> = input
-        .chars()
-        .map(|character| {
-            if character == '\0' {
-                '\u{fffd}'
-            } else {
-                character
+    // HTML input-stream preprocessing replaces CRLF and lone CR with LF, and replaces
+    // null characters with U+FFFD before any tokenizer state consumes the stream.
+    let mut characters = Vec::with_capacity(input.chars().count());
+    let mut input_characters = input.chars().peekable();
+    while let Some(character) = input_characters.next() {
+        match character {
+            '\r' => {
+                if input_characters.peek() == Some(&'\n') {
+                    input_characters.next();
+                }
+                characters.push('\n');
             }
-        })
-        .collect();
+            '\0' => characters.push('\u{fffd}'),
+            other => characters.push(other),
+        }
+    }
     let mut cursor = 0;
     let mut tokens = Vec::new();
     let mut state = TokenizerState::Data;
@@ -1024,6 +1030,19 @@ mod tests {
                     self_closing: false
                 },
                 Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn preprocesses_crlf_carriage_returns_and_null_characters() {
+        assert_eq!(
+            tokenize("one\r\ntwo\rthree\0four"),
+            vec![
+                Token::Text {
+                    data: "one\ntwo\nthree\u{fffd}four".to_owned()
+                },
+                Token::Eof,
             ]
         );
     }
