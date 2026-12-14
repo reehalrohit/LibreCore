@@ -517,6 +517,113 @@ mod tests {
     use super::{Attribute, DomError, Node, NodeKind};
 
     #[test]
+    fn owned_document_fragment_splices_children_and_becomes_empty() {
+        let mut fragment = Node::document_fragment();
+        fragment
+            .append_child(Node::text("before"))
+            .expect("fragment accepts text");
+        fragment
+            .append_child(Node::element("span", vec![]))
+            .expect("fragment accepts elements");
+        fragment
+            .append_child(Node::comment("after"))
+            .expect("fragment accepts comments");
+
+        let mut parent = Node::element("div", vec![]);
+        parent
+            .append_child(fragment)
+            .expect("DocumentFragment children are spliced into the parent");
+
+        assert_eq!(parent.children().len(), 3);
+        assert!(matches!(
+            parent.children()[0].kind(),
+            NodeKind::Text { data } if data == "before"
+        ));
+        assert!(matches!(
+            parent.children()[1].kind(),
+            NodeKind::Element { local_name, .. } if local_name == "span"
+        ));
+        assert!(matches!(
+            parent.children()[2].kind(),
+            NodeKind::Comment { data } if data == "after"
+        ));
+    }
+
+    #[test]
+    fn owned_document_accepts_fragment_with_comment_and_single_element() {
+        let mut fragment = Node::document_fragment();
+        fragment
+            .append_child(Node::comment("before"))
+            .expect("fragment accepts comment");
+        fragment
+            .append_child(Node::element("html", vec![]))
+            .expect("fragment accepts element");
+        fragment
+            .append_child(Node::comment("after"))
+            .expect("fragment accepts second comment");
+
+        let mut document = Node::document();
+        document
+            .append_child(fragment)
+            .expect("valid fragment contents satisfy Document constraints");
+
+        assert_eq!(document.children().len(), 3);
+        assert!(matches!(document.children()[0].kind(), NodeKind::Comment { .. }));
+        assert!(matches!(document.children()[1].kind(), NodeKind::Element { local_name, .. } if local_name == "html"));
+        assert!(matches!(document.children()[2].kind(), NodeKind::Comment { .. }));
+    }
+
+    #[test]
+    fn owned_document_rejects_fragment_with_text_without_partial_insertion() {
+        let mut fragment = Node::document_fragment();
+        fragment
+            .append_child(Node::element("html", vec![]))
+            .expect("fragment accepts element");
+        fragment
+            .append_child(Node::text("invalid at Document level"))
+            .expect("fragment accepts text");
+
+        let mut document = Node::document();
+        assert_eq!(
+            document.append_child(fragment),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert!(document.children().is_empty());
+    }
+
+    #[test]
+    fn owned_replace_child_splices_fragment_children_at_the_replaced_position() {
+        let mut parent = Node::element("div", vec![]);
+        parent
+            .append_child(Node::text("before"))
+            .expect("first child is added");
+        parent
+            .append_child(Node::text("old"))
+            .expect("old child is added");
+        parent
+            .append_child(Node::text("after"))
+            .expect("last child is added");
+
+        let mut fragment = Node::document_fragment();
+        fragment
+            .append_child(Node::element("b", vec![]))
+            .expect("fragment accepts first child");
+        fragment
+            .append_child(Node::element("i", vec![]))
+            .expect("fragment accepts second child");
+
+        let replaced = parent
+            .replace_child(1, fragment)
+            .expect("fragment replaces the old child");
+        assert!(matches!(replaced.kind(), NodeKind::Text { data } if data == "old"));
+        assert_eq!(parent.children().len(), 4);
+        assert!(matches!(parent.children()[0].kind(), NodeKind::Text { data } if data == "before"));
+        assert!(matches!(parent.children()[1].kind(), NodeKind::Element { local_name, .. } if local_name == "b"));
+        assert!(matches!(parent.children()[2].kind(), NodeKind::Element { local_name, .. } if local_name == "i"));
+        assert!(matches!(parent.children()[3].kind(), NodeKind::Text { data } if data == "after"));
+    }
+
+    #[test]
     fn document_accepts_one_element_and_comments_but_not_text() {
         let mut document = Node::document();
         let mut html = Node::element("html", vec![Attribute::new("lang", "en")]);
