@@ -422,7 +422,10 @@ impl Node {
                 if index > self.children.len() {
                     return Err(DomError::IndexOutOfBounds);
                 }
-                if matches!(child.kind, NodeKind::Document | NodeKind::DocumentType { .. }) {
+                if matches!(
+                    child.kind,
+                    NodeKind::Document | NodeKind::DocumentType { .. }
+                ) {
                     return Err(DomError::HierarchyRequest);
                 }
                 self.children.insert(index, child);
@@ -445,15 +448,13 @@ impl Node {
 
         match self.kind {
             NodeKind::Document => {
-                validate_owned_document_insertion(
-                    &self.children,
-                    &child,
-                    index,
-                    Some(index),
-                )?;
+                validate_owned_document_insertion(&self.children, &child, index, Some(index))?;
             }
             NodeKind::Element { .. } => {
-                if matches!(&child.kind, NodeKind::Document | NodeKind::DocumentType { .. }) {
+                if matches!(
+                    &child.kind,
+                    NodeKind::Document | NodeKind::DocumentType { .. }
+                ) {
                     return Err(DomError::HierarchyRequest);
                 }
             }
