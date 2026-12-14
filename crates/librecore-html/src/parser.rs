@@ -127,7 +127,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::EndTag { name } if name == "table" => {
                     close_arena_element("table", &mut tree, document, &mut open_elements)?;
-                    mode = InsertionMode::InBody;
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
+                }
+                Token::StartTag { name, .. } if name == "table" => {
+                    close_arena_element("table", &mut tree, document, &mut open_elements)?;
+                    mode = reset_insertion_mode(&tree, &open_elements)?;
+                    reprocess = true;
                 }
                 Token::EndTag { name }
                     if matches!(
@@ -548,6 +553,30 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     Ok(tree)
 }
 
+fn reset_insertion_mode(
+    tree: &DomTree,
+    open_elements: &[NodeId],
+) -> Result<InsertionMode, DomError> {
+    for node in open_elements.iter().rev() {
+        let name = tree.local_name(*node)?;
+        let mode = match name {
+            "td" | "th" => Some(InsertionMode::InCell),
+            "tr" => Some(InsertionMode::InRow),
+            "tbody" | "thead" | "tfoot" => Some(InsertionMode::InTableBody),
+            "caption" => Some(InsertionMode::InCaption),
+            "colgroup" => Some(InsertionMode::InColumnGroup),
+            "table" => Some(InsertionMode::InTable),
+            "head" => Some(InsertionMode::InHead),
+            "body" | "html" => Some(InsertionMode::InBody),
+            _ => None,
+        };
+        if let Some(mode) = mode {
+            return Ok(mode);
+        }
+    }
+    Ok(InsertionMode::InBody)
+}
+
 fn push_table_element(
     tree: &mut DomTree,
     open_elements: &mut Vec<NodeId>,
@@ -829,7 +858,11 @@ fn close_arena_element(
             .last()
             .copied()
             .ok_or(DomError::HierarchyRequest)?;
-        tree.append_child(parent, child)?;
+        // A foster-parented node can remain on the open-elements stack while its DOM parent is
+        // outside the table. Do not accidentally move it back under a table during stack cleanup.
+        if tree.parent(child)?.is_none() {
+            tree.append_child(parent, child)?;
+        }
     }
 
     let closed_element = open_elements.pop().ok_or(DomError::HierarchyRequest)?;
