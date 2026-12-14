@@ -94,6 +94,9 @@ impl fmt::Display for DomError {
             Self::HierarchyRequest => {
                 formatter.write_str("the requested node hierarchy is invalid")
             }
+            Self::InvalidDocumentStructure => {
+                formatter.write_str("the requested children violate Document hierarchy constraints")
+            }
             Self::NotAChild => {
                 formatter.write_str("the specified node is not a child of this parent")
             }
@@ -334,9 +337,28 @@ impl Node {
     /// Inserts a child before the given index. The index may equal the child count.
     pub fn insert_child(&mut self, index: usize, child: Node) -> Result<(), DomError> {
         match self.kind {
-            NodeKind::Document | NodeKind::Element { .. } => {
+            NodeKind::Document => {
                 if index > self.children.len() {
                     return Err(DomError::IndexOutOfBounds);
+                }
+                match child.kind {
+                    NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
+                    _ => return Err(DomError::InvalidDocumentStructure),
+                }
+                if matches!(child.kind, NodeKind::Element { .. })
+                    && self.children.iter().any(|node| matches!(node.kind, NodeKind::Element { .. }))
+                {
+                    return Err(DomError::InvalidDocumentStructure);
+                }
+                self.children.insert(index, child);
+                Ok(())
+            }
+            NodeKind::Element { .. } => {
+                if index > self.children.len() {
+                    return Err(DomError::IndexOutOfBounds);
+                }
+                if matches!(child.kind, NodeKind::Document) {
+                    return Err(DomError::HierarchyRequest);
                 }
                 self.children.insert(index, child);
                 Ok(())
