@@ -17,6 +17,10 @@ The parser currently ignores doctypes in the DOM, ignores explicit self-closing 
 
 These limitations are deliberate. Each feature must become testable before the next subsystem depends on it.
 
+## Conformance-test integration
+
+The HTML crate has an initial WPT-derived smoke subset in `crates/librecore-html/tests/wpt_smoke.rs`. Its inputs are selected from the pinned WPT tree-construction fixture at revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`. CI runs this subset separately and as part of the workspace tests. At present it checks tokenizer output for selected WPT fixture inputs and validates DOM arena invariants; it does not compare the full expected WPT document trees and is not a full WPT harness. The wider malformed-input corpus remains a project-owned regression suite.
+
 ## Intended subsystem boundaries
 
 ### HTML and DOM
