@@ -1232,6 +1232,13 @@ mod tests {
         let fostered = element_named(body, "div");
         assert_eq!(fostered.text_content(), Some("outside".to_owned()));
         let table = element_named(body, "table");
+        assert!(
+            table
+                .children()
+                .iter()
+                .any(|child| element_name(child) == Some("tbody")),
+            "unexpected fostered recovery table: {table:#?}"
+        );
         let tbody = element_named(table, "tbody");
         let row = element_named(tbody, "tr");
         let cell = element_named(row, "td");
