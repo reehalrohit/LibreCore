@@ -104,8 +104,8 @@ fn wpt_fixture_line_break_input_emits_void_element_tokens() {
         ]
     );
 
-    let tree = parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4")
-        .expect("WPT fixture input parses");
+    let tree =
+        parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4").expect("WPT fixture input parses");
     tree.validate_invariants()
         .expect("parser output maintains DOM invariants");
 }
