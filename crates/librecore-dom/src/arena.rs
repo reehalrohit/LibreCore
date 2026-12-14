@@ -177,7 +177,7 @@ impl DomTree {
                         return Err(DomError::InvariantViolation);
                     }
                 }
-                NodeKind::Element { .. } => {}
+                NodeKind::Element { .. } | NodeKind::DocumentFragment => {}
                 NodeKind::Text { .. }
                 | NodeKind::Comment { .. }
                 | NodeKind::DocumentType { .. } => {
@@ -194,7 +194,7 @@ impl DomTree {
                 }
 
                 let child = self.node(*child_id)?;
-                if matches!(&child.kind, NodeKind::Document)
+                if matches!(&child.kind, NodeKind::Document | NodeKind::DocumentFragment)
                     || (matches!(&child.kind, NodeKind::DocumentType { .. })
                         && !matches!(&node.kind, NodeKind::Document))
                     || child.parent != Some(id)
@@ -205,7 +205,10 @@ impl DomTree {
 
             if let Some(parent_id) = node.parent {
                 let parent = self.node(parent_id)?;
-                if !matches!(&parent.kind, NodeKind::Document | NodeKind::Element { .. }) {
+                if !matches!(
+                    &parent.kind,
+                    NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment
+                ) {
                     return Err(DomError::InvariantViolation);
                 }
 
@@ -270,6 +273,11 @@ impl DomTree {
             local_name: local_name.into(),
             attributes,
         })
+    }
+
+    /// Creates a detached DocumentFragment container.
+    pub fn create_document_fragment(&mut self) -> Result<NodeId, DomError> {
+        self.allocate(NodeKind::DocumentFragment)
     }
 
     /// Creates a detached DocumentType node.
@@ -496,18 +504,23 @@ impl DomTree {
         index: usize,
         child: NodeId,
     ) -> Result<(), DomError> {
-        let parent_kind = &self.node(parent)?.kind;
+        let parent_kind = self.node(parent)?.kind.clone();
         match parent_kind {
-            NodeKind::Document | NodeKind::Element { .. } => {}
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment => {}
             NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
         }
 
-        let child_kind = &self.node(child)?.kind;
-        if matches!(child_kind, NodeKind::Document)
-            || (matches!(child_kind, NodeKind::DocumentType { .. })
-                && !matches!(parent_kind, NodeKind::Document))
+        let child_kind = self.node(child)?.kind.clone();
+        if matches!(child_kind, NodeKind::Document) {
+            return Err(DomError::HierarchyRequest);
+        }
+        if matches!(child_kind, NodeKind::DocumentFragment) {
+            return self.splice_document_fragment(parent, index, child, None);
+        }
+        if matches!(child_kind, NodeKind::DocumentType { .. })
+            && !matches!(parent_kind, NodeKind::Document)
         {
             return Err(DomError::HierarchyRequest);
         }
@@ -565,7 +578,7 @@ impl DomTree {
     /// Detaches a child and returns its identifier.
     pub fn remove_child(&mut self, parent: NodeId, child: NodeId) -> Result<NodeId, DomError> {
         match &self.node(parent)?.kind {
-            NodeKind::Document | NodeKind::Element { .. } => {}
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment => {}
             NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
@@ -594,9 +607,9 @@ impl DomTree {
         old_child: NodeId,
         new_child: NodeId,
     ) -> Result<NodeId, DomError> {
-        let parent_kind = &self.node(parent)?.kind;
+        let parent_kind = self.node(parent)?.kind.clone();
         match parent_kind {
-            NodeKind::Document | NodeKind::Element { .. } => {}
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment => {}
             NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
@@ -611,10 +624,21 @@ impl DomTree {
         if old_child == new_child {
             return Ok(old_child);
         }
-        let new_child_kind = &self.node(new_child)?.kind;
-        if matches!(new_child_kind, NodeKind::Document)
-            || (matches!(new_child_kind, NodeKind::DocumentType { .. })
-                && !matches!(parent_kind, NodeKind::Document))
+        let new_child_kind = self.node(new_child)?.kind.clone();
+        if matches!(new_child_kind, NodeKind::Document) {
+            return Err(DomError::HierarchyRequest);
+        }
+        if matches!(new_child_kind, NodeKind::DocumentFragment) {
+            let index = self
+                .children(parent)?
+                .iter()
+                .position(|candidate| *candidate == old_child)
+                .ok_or(DomError::NotAChild)?;
+            self.splice_document_fragment(parent, index, new_child, Some(old_child))?;
+            return Ok(old_child);
+        }
+        if matches!(new_child_kind, NodeKind::DocumentType { .. })
+            && !matches!(parent_kind, NodeKind::Document)
         {
             return Err(DomError::HierarchyRequest);
         }
@@ -637,6 +661,112 @@ impl DomTree {
         self.remove_child(parent, old_child)?;
         self.insert_child(parent, index, new_child)?;
         Ok(old_child)
+    }
+
+    fn splice_document_fragment(
+        &mut self,
+        parent: NodeId,
+        insertion_index: usize,
+        fragment: NodeId,
+        replaced: Option<NodeId>,
+    ) -> Result<(), DomError> {
+        if parent == fragment {
+            return Err(DomError::HierarchyRequest);
+        }
+        let fragment_children = self.children(fragment)?.to_vec();
+        let parent_kind = self.node(parent)?.kind.clone();
+        match parent_kind {
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment => {}
+            _ => return Err(DomError::ChildrenNotAllowed),
+        }
+
+        if fragment_children.iter().any(|child| {
+            matches!(
+                self.node(*child).map(|node| &node.kind),
+                Ok(NodeKind::Document | NodeKind::DocumentType { .. } | NodeKind::DocumentFragment)
+            )
+        }) {
+            return Err(DomError::HierarchyRequest);
+        }
+
+        for child in &fragment_children {
+            let mut ancestor = Some(parent);
+            while let Some(candidate) = ancestor {
+                if candidate == *child {
+                    return Err(DomError::HierarchyRequest);
+                }
+                ancestor = self.parent(candidate)?;
+            }
+        }
+
+        if matches!(parent_kind, NodeKind::Document) {
+            self.validate_document_fragment_insertion(
+                parent,
+                &fragment_children,
+                insertion_index,
+                replaced,
+            )?;
+        } else if insertion_index > self.children(parent)?.len() {
+            return Err(DomError::IndexOutOfBounds);
+        }
+
+        if let Some(replaced) = replaced {
+            self.remove_child(parent, replaced)?;
+        }
+
+        for (offset, child) in fragment_children.into_iter().enumerate() {
+            self.insert_child(parent, insertion_index + offset, child)?;
+        }
+        Ok(())
+    }
+
+    fn validate_document_fragment_insertion(
+        &self,
+        parent: NodeId,
+        inserted: &[NodeId],
+        insertion_index: usize,
+        replaced: Option<NodeId>,
+    ) -> Result<(), DomError> {
+        let children = self.children(parent)?;
+        if insertion_index > children.len() {
+            return Err(DomError::IndexOutOfBounds);
+        }
+        let removed_before = usize::from(
+            replaced.is_some_and(|node| {
+                children
+                    .iter()
+                    .position(|child| *child == node)
+                    .is_some_and(|position| position < insertion_index)
+            }),
+        );
+        let effective_index = insertion_index
+            .checked_sub(removed_before)
+            .ok_or(DomError::InvalidDocumentStructure)?;
+        let mut projected: Vec<NodeId> = children
+            .iter()
+            .copied()
+            .filter(|child| Some(*child) != replaced)
+            .collect();
+        if effective_index > projected.len() {
+            return Err(DomError::IndexOutOfBounds);
+        }
+        projected.splice(effective_index..effective_index, inserted.iter().copied());
+
+        let mut element_seen = false;
+        let mut doctype_seen = false;
+        for child in projected {
+            match &self.node(child)?.kind {
+                NodeKind::Comment { .. } => {}
+                NodeKind::DocumentType { .. } if !doctype_seen && !element_seen => {
+                    doctype_seen = true;
+                }
+                NodeKind::Element { .. } if !element_seen => {
+                    element_seen = true;
+                }
+                _ => return Err(DomError::InvalidDocumentStructure),
+            }
+        }
+        Ok(())
     }
 
     fn validate_document_insertion(
@@ -698,6 +828,7 @@ impl DomTree {
                     Ok(())
                 }
             }
+            NodeKind::DocumentFragment => Err(DomError::InvalidDocumentStructure),
             _ => Err(DomError::InvalidDocumentStructure),
         }
     }
@@ -774,6 +905,7 @@ impl DomTree {
                         }
                     }
                     NodeKind::Document
+                    | NodeKind::DocumentFragment
                     | NodeKind::Element { .. }
                     | NodeKind::Comment { .. }
                     | NodeKind::DocumentType { .. } => {
@@ -835,7 +967,7 @@ impl DomTree {
         match &self.node(id)?.kind {
             NodeKind::Document | NodeKind::DocumentType { .. } => Ok(None),
             NodeKind::Text { data } | NodeKind::Comment { data } => Ok(Some(data.clone())),
-            NodeKind::Element { .. } => {
+            NodeKind::Element { .. } | NodeKind::DocumentFragment => {
                 let mut content = String::new();
                 let mut pending = self.children(id)?.iter().rev().copied().collect::<Vec<_>>();
                 while let Some(descendant) = pending.pop() {
@@ -843,7 +975,7 @@ impl DomTree {
                     match &node.kind {
                         NodeKind::Text { data } => content.push_str(data),
                         NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {}
-                        NodeKind::Element { .. } | NodeKind::Document => {
+                        NodeKind::Element { .. } | NodeKind::Document | NodeKind::DocumentFragment => {
                             pending.extend(node.children.iter().rev().copied());
                         }
                     }
