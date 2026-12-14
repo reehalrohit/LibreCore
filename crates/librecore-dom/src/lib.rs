@@ -405,7 +405,10 @@ mod tests {
             .append_child(Node::text("!"))
             .expect("element accepts text");
 
-        assert_eq!(element.text_content(), Some("Hello from LibreCore!".to_owned()));
+        assert_eq!(
+            element.text_content(),
+            Some("Hello from LibreCore!".to_owned())
+        );
     }
 
     #[test]
