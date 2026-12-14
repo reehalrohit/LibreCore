@@ -2,7 +2,7 @@
 //! Minimal document tree primitives for the LibreCore engine.
 //!
 //! This crate is an early foundation, not a complete implementation of the DOM standard.
-//! It deliberately provides only document, element, text and comment nodes.
+//! It deliberately provides a limited set of Document, DocumentType, Element, Text and Comment nodes.
 
 use std::error::Error;
 use std::fmt;
@@ -35,6 +35,15 @@ impl Attribute {
 pub enum NodeKind {
     /// The document root.
     Document,
+    /// A DocumentType node with its name and optional public/system identifiers.
+    DocumentType {
+        /// The doctype name.
+        name: String,
+        /// The public identifier, when present.
+        public_id: Option<String>,
+        /// The system identifier, when present.
+        system_id: Option<String>,
+    },
     /// An element with a local name and attributes.
     Element {
         /// The element's normalized local name.
@@ -134,9 +143,57 @@ fn append_descendant_text(node: &Node, output: &mut String) {
             NodeKind::Element { .. } | NodeKind::Document => {
                 append_descendant_text(child, output);
             }
-            NodeKind::Comment { .. } => {}
+            NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {}
         }
     }
+}
+
+fn validate_owned_document_insertion(
+    children: &[Node],
+    candidate: &Node,
+    insertion_index: usize,
+    replaced_index: Option<usize>,
+) -> Result<(), DomError> {
+    let Some(effective_index) = insertion_index.checked_sub(usize::from(
+        replaced_index.is_some_and(|replaced| replaced < insertion_index),
+    )) else {
+        return Err(DomError::InvalidDocumentStructure);
+    };
+
+    let remaining: Vec<&Node> = children
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| Some(*index) != replaced_index)
+        .map(|(_, node)| node)
+        .collect();
+
+    let element_position = remaining
+        .iter()
+        .position(|node| matches!(&node.kind, NodeKind::Element { .. }));
+    let doctype_position = remaining
+        .iter()
+        .position(|node| matches!(&node.kind, NodeKind::DocumentType { .. }));
+
+    match &candidate.kind {
+        NodeKind::Comment { .. } => return Ok(()),
+        NodeKind::DocumentType { .. } => {
+            if doctype_position.is_some()
+                || element_position.is_some_and(|position| effective_index > position)
+            {
+                return Err(DomError::InvalidDocumentStructure);
+            }
+        }
+        NodeKind::Element { .. } => {
+            if element_position.is_some()
+                || doctype_position.is_some_and(|position| effective_index <= position)
+            {
+                return Err(DomError::InvalidDocumentStructure);
+            }
+        }
+        _ => return Err(DomError::InvalidDocumentStructure),
+    }
+
+    Ok(())
 }
 
 impl Node {
@@ -165,6 +222,20 @@ impl Node {
     #[must_use]
     pub fn comment(data: impl Into<String>) -> Self {
         Self::new(NodeKind::Comment { data: data.into() })
+    }
+
+    /// Creates a DocumentType node.
+    #[must_use]
+    pub fn document_type(
+        name: impl Into<String>,
+        public_id: Option<String>,
+        system_id: Option<String>,
+    ) -> Self {
+        Self::new(NodeKind::DocumentType {
+            name: name.into(),
+            public_id,
+            system_id,
+        })
     }
 
     /// Returns this node's kind.
@@ -268,7 +339,7 @@ impl Node {
     /// Text and comment nodes return their own data. Document nodes return ```None```.
     pub fn text_content(&self) -> Option<String> {
         match &self.kind {
-            NodeKind::Document => None,
+            NodeKind::Document | NodeKind::DocumentType { .. } => None,
             NodeKind::Text { data } | NodeKind::Comment { data } => Some(data.clone()),
             NodeKind::Element { .. } => {
                 let mut content = String::new();
@@ -343,18 +414,7 @@ impl Node {
                 if index > self.children.len() {
                     return Err(DomError::IndexOutOfBounds);
                 }
-                match &child.kind {
-                    NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
-                    _ => return Err(DomError::InvalidDocumentStructure),
-                }
-                if matches!(&child.kind, NodeKind::Element { .. })
-                    && self
-                        .children
-                        .iter()
-                        .any(|node| matches!(&node.kind, NodeKind::Element { .. }))
-                {
-                    return Err(DomError::InvalidDocumentStructure);
-                }
+                validate_owned_document_insertion(&self.children, &child, index, None)?;
                 self.children.insert(index, child);
                 Ok(())
             }
@@ -362,13 +422,15 @@ impl Node {
                 if index > self.children.len() {
                     return Err(DomError::IndexOutOfBounds);
                 }
-                if matches!(child.kind, NodeKind::Document) {
+                if matches!(child.kind, NodeKind::Document | NodeKind::DocumentType { .. }) {
                     return Err(DomError::HierarchyRequest);
                 }
                 self.children.insert(index, child);
                 Ok(())
             }
-            NodeKind::Text { .. } | NodeKind::Comment { .. } => Err(DomError::ChildrenNotAllowed),
+            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
+                Err(DomError::ChildrenNotAllowed)
+            }
         }
     }
 
@@ -383,23 +445,19 @@ impl Node {
 
         match self.kind {
             NodeKind::Document => {
-                match &child.kind {
-                    NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
-                    _ => return Err(DomError::InvalidDocumentStructure),
-                }
-                let has_other_element = self.children.iter().enumerate().any(|(position, node)| {
-                    position != index && matches!(&node.kind, NodeKind::Element { .. })
-                });
-                if matches!(&child.kind, NodeKind::Element { .. }) && has_other_element {
-                    return Err(DomError::InvalidDocumentStructure);
-                }
+                validate_owned_document_insertion(
+                    &self.children,
+                    &child,
+                    index,
+                    Some(index),
+                )?;
             }
             NodeKind::Element { .. } => {
-                if matches!(&child.kind, NodeKind::Document) {
+                if matches!(&child.kind, NodeKind::Document | NodeKind::DocumentType { .. }) {
                     return Err(DomError::HierarchyRequest);
                 }
             }
-            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
         }
@@ -416,7 +474,9 @@ impl Node {
                 }
                 Ok(self.children.remove(index))
             }
-            NodeKind::Text { .. } | NodeKind::Comment { .. } => Err(DomError::ChildrenNotAllowed),
+            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
+                Err(DomError::ChildrenNotAllowed)
+            }
         }
     }
 
