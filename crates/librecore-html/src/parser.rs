@@ -54,6 +54,7 @@ enum InsertionMode {
     InCell,
     InCaption,
     InColumnGroup,
+    InSelect,
 }
 
 /// Builds an arena-backed DOM tree using a small, explicit insertion-mode state machine.
@@ -83,6 +84,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
 
         match mode {
             InsertionMode::InTable => match token {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "select" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InSelect;
+                }
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
                 }
@@ -283,6 +290,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
             },
             InsertionMode::InCell => match token {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "select" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InSelect;
+                }
                 Token::EndTag { name } if matches!(name.as_str(), "td" | "th") => {
                     if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some() {
                         close_arena_element(name, &mut tree, document, &mut open_elements)?;
@@ -330,6 +343,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::StartTag {
                     name, attributes, ..
+                } if name == "select" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InSelect;
+                }
+                Token::StartTag {
+                    name, attributes, ..
                 } if name == "table" => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                     mode = InsertionMode::InTable;
@@ -365,6 +384,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::Eof => reached_eof = true,
             },
             InsertionMode::InCaption => match token {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "select" => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InSelect;
+                }
                 Token::StartTag { name, .. }
                     if matches!(
                         name.as_str(),
@@ -457,6 +482,85 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     mode = InsertionMode::InTable;
                     reprocess = true;
                 }
+            },
+            InsertionMode::InSelect => match token {
+                Token::Text { data } => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Doctype { .. } => {}
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "option" => {
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "option")
+                    }) {
+                        close_arena_element("option", &mut tree, document, &mut open_elements)?;
+                    }
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "optgroup" => {
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "option")
+                    }) {
+                        close_arena_element("option", &mut tree, document, &mut open_elements)?;
+                    }
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "optgroup")
+                    }) {
+                        close_arena_element("optgroup", &mut tree, document, &mut open_elements)?;
+                    }
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                }
+                Token::StartTag { name, .. } if name == "select" => {
+                    if find_element_in_select_scope(&tree, &open_elements)? {
+                        close_arena_element("select", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                    }
+                }
+                Token::StartTag { name, .. }
+                    if matches!(name.as_str(), "input" | "keygen" | "textarea") =>
+                {
+                    if find_element_in_select_scope(&tree, &open_elements)? {
+                        close_arena_element("select", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                        reprocess = true;
+                    }
+                }
+                Token::EndTag { name } if name == "option" => {
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "option")
+                    }) {
+                        close_arena_element("option", &mut tree, document, &mut open_elements)?;
+                    }
+                }
+                Token::EndTag { name } if name == "optgroup" => {
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "option")
+                    }) && open_elements.iter().rev().nth(1).copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "optgroup")
+                    }) {
+                        close_arena_element("option", &mut tree, document, &mut open_elements)?;
+                    }
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if local_name == "optgroup")
+                    }) {
+                        close_arena_element("optgroup", &mut tree, document, &mut open_elements)?;
+                    }
+                }
+                Token::EndTag { name } if name == "select" => {
+                    if find_element_in_select_scope(&tree, &open_elements)? {
+                        close_arena_element("select", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                    }
+                }
+                Token::Eof => reached_eof = true,
+                Token::StartTag { .. } | Token::EndTag { .. } => {}
             },
             InsertionMode::BeforeHead => match token {
                 Token::Doctype { name } if !doctype_inserted => {
@@ -675,6 +779,7 @@ fn reset_insertion_mode(
             "tbody" | "thead" | "tfoot" => Some(InsertionMode::InTableBody),
             "caption" => Some(InsertionMode::InCaption),
             "colgroup" => Some(InsertionMode::InColumnGroup),
+            "select" => Some(InsertionMode::InSelect),
             // A foster-parented element can remain later in the open-elements stack than its
             // table. While that element is open, tokens continue through InBody.
             "table" => Some(if position + 1 < open_elements.len() {
@@ -702,6 +807,33 @@ fn push_table_element(
     let element = tree.create_element(name, dom_attributes(attributes))?;
     open_elements.push(element);
     Ok(element)
+}
+
+fn find_element_in_select_scope(
+    tree: &DomTree,
+    open_elements: &[NodeId],
+) -> Result<bool, DomError> {
+    for node in open_elements.iter().rev() {
+        let name = tree.local_name(*node)?;
+        if name == "select" {
+            return Ok(true);
+        }
+        if matches!(
+            name,
+            "applet"
+                | "caption"
+                | "html"
+                | "marquee"
+                | "object"
+                | "table"
+                | "td"
+                | "th"
+                | "template"
+        ) {
+            return Ok(false);
+        }
+    }
+    Ok(false)
 }
 
 fn find_element_in_table_scope(
