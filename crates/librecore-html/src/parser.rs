@@ -98,7 +98,6 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
 ///
 /// This parallel entry point uses the same limited tokenizer and recovery rules as the legacy
 /// parser. It returns an error if the DOM arena rejects an operation or exhausts its identifiers.
-#[must_use]
 pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
     let tokens = tokenize(input);
     parse_tokens_to_dom_tree(&tokens)
@@ -108,7 +107,6 @@ pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
 ///
 /// Processing stops at the first EOF token. A missing EOF token is also accepted, and remaining
 /// open elements are attached in stack order when the token slice ends.
-#[must_use]
 pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut tree = DomTree::new();
     let document = tree.document_node();
