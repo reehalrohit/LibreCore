@@ -1421,8 +1421,7 @@ mod tests {
 
     #[test]
     fn table_row_start_tag_closes_a_select_inside_table_and_is_reprocessed() {
-        let document =
-            parse("<table><select><option>choice<tr><td>cell</td></tr></table>");
+        let document = parse("<table><select><option>choice<tr><td>cell</td></tr></table>");
         let table = element_named(body_element(&document), "table");
         let children = table.children();
         assert_eq!(children.len(), 2);
@@ -1438,9 +1437,8 @@ mod tests {
 
     #[test]
     fn table_cell_end_tag_closes_select_and_then_closes_the_cell() {
-        let document = parse(
-            "<table><tr><td><select><option>choice</td><td>second</td></tr></table>",
-        );
+        let document =
+            parse("<table><tr><td><select><option>choice</td><td>second</td></tr></table>");
         let table = element_named(body_element(&document), "table");
         let row = element_named(element_named(table, "tbody"), "tr");
         let cells = row.children();
