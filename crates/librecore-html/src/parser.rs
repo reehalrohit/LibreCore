@@ -307,7 +307,9 @@ mod tests {
         ];
 
         let tree = parse_tokens_to_dom_tree(&tokens).expect("text tokens build a DOM tree");
-        let html = tree.children(tree.document_node()).expect("document is valid")[0];
+        let html = tree
+            .children(tree.document_node())
+            .expect("document is valid")[0];
         let children = tree.children(html).expect("implied html element is valid");
 
         assert_eq!(children.len(), 1);
@@ -614,7 +616,8 @@ mod tests {
     #[test]
     fn keeps_the_first_duplicate_attribute() {
         let document = parse("<input disabled='first' disabled='second'>");
-        let NodeKind::Element { attributes, .. } = document.children()[0].children()[0].kind() else {
+        let NodeKind::Element { attributes, .. } = document.children()[0].children()[0].kind()
+        else {
             panic!("expected input element");
         };
 
