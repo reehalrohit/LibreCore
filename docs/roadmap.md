@@ -17,6 +17,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [x] Introduce explicit top-level Data, RCDATA, RAWTEXT, Script Data and Plaintext dispatch states with focused regression tests.
 - [x] Expand curated semicolon-terminated named character references and test attribute ambiguity for legacy semicolonless names.
+- [x] Normalize CRLF and lone CR to LF and replace null input characters before tokenization.
 - [ ] Complete the WHATWG HTML tokenizer state machine, including script escaped/double-escaped states, tag/comment/doctype substates and the full named-reference table.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
 - [x] Limited paragraph auto-closure before selected block-level start tags.
