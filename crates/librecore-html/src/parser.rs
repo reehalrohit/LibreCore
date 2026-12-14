@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use librecore_dom::{Attribute as DomAttribute, DomError, DomTree, Node, NodeId};
+use librecore_dom::{Attribute as DomAttribute, DomError, DomTree, Node, NodeId, NodeKind};
 
 use crate::tokenizer::{tokenize, Token};
 
@@ -93,8 +93,18 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
             }
             Token::Text { data } => {
                 if !data.is_empty() {
-                    let text = tree.create_text(data.clone())?;
-                    append_arena_node(&mut tree, document, &open_elements, text)?;
+                    let parent = open_elements.last().copied().unwrap_or(document);
+                    let previous_sibling = tree.children(parent)?.last().copied();
+                    let adjacent_text = previous_sibling.filter(|node| {
+                        matches!(tree.node_kind(*node), Ok(NodeKind::Text { .. }))
+                    });
+
+                    if let Some(text_node) = adjacent_text {
+                        tree.append_character_data(text_node, data)?;
+                    } else {
+                        let text = tree.create_text(data.clone())?;
+                        append_arena_node(&mut tree, document, &open_elements, text)?;
+                    }
                 }
             }
         }
@@ -264,6 +274,35 @@ mod tests {
             parse_tokens_to_dom_tree(&tokens).expect("arena parser accepts the token sequence");
 
         assert_tree_equivalent(&owned, &arena, arena.document_node());
+    }
+
+    #[test]
+    fn adjacent_character_tokens_are_appended_to_one_text_node() {
+        let tokens = [
+            Token::Text {
+                data: "hello".to_owned(),
+            },
+            Token::Text {
+                data: " ".to_owned(),
+            },
+            Token::Text {
+                data: "world".to_owned(),
+            },
+            Token::Eof,
+        ];
+
+        let tree = parse_tokens_to_dom_tree(&tokens).expect("text tokens build a DOM tree");
+        let children = tree
+            .children(tree.document_node())
+            .expect("document node is valid");
+
+        assert_eq!(children.len(), 1);
+        assert_eq!(
+            tree.node_kind(children[0]),
+            Ok(&NodeKind::Text {
+                data: "hello world".to_owned(),
+            })
+        );
     }
 
     #[test]
