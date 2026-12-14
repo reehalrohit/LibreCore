@@ -221,7 +221,7 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
     let name_end = cursor + 2 + tag_name.chars().count();
     characters
         .get(name_end)
-    matches!(character, '\t' | '\n' | '\u{000c}' | '\r' | ' ')
+        .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '>' | '/'))
 }
 
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
