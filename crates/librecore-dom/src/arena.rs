@@ -564,7 +564,7 @@ impl DomTree {
     pub fn remove_child(&mut self, parent: NodeId, child: NodeId) -> Result<NodeId, DomError> {
         match &self.node(parent)?.kind {
             NodeKind::Document | NodeKind::Element { .. } => {}
-            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
         }
