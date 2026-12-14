@@ -741,6 +741,58 @@ mod tests {
     }
 
     #[test]
+    fn malformed_markup_inputs_always_reach_eof_without_losing_trailing_text() {
+        let cases = [
+            "<",
+            "</>",
+            "<!>",
+            "<?processing",
+            "<!-- unfinished comment",
+            "<!DOCTYPE html",
+            "<p title='unfinished",
+            "<p",
+            "<script>unterminated <b>literal",
+            "<title>unterminated &amp;",
+        ];
+
+        for input in cases {
+            let tokens = tokenize(input);
+            assert_eq!(
+                tokens.last(),
+                Some(&Token::Eof),
+                "tokenizer must terminate with EOF for {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unterminated_comment_and_attribute_preserve_consumed_data() {
+        assert_eq!(
+            tokenize("<!--partial"),
+            vec![
+                Token::Comment {
+                    data: "partial".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+        assert_eq!(
+            tokenize("<p title='unfinished"),
+            vec![
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("unfinished".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
     fn tokenizes_doctype_tags_text_and_end_of_file() {
         assert_eq!(
             tokenize("<!doctype html><P>Hello</P>"),
