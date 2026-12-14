@@ -932,7 +932,8 @@ mod tests {
             tokenize("&copy; &reg; &trade; &hellip; &mdash; &eacute; &euro;"),
             vec![
                 Token::Text {
-                    data: "\u{00a9} \u{00ae} \u{2122} \u{2026} \u{2014} \u{00e9} \u{20ac}".to_owned()
+                    data: "\u{00a9} \u{00ae} \u{2122} \u{2026} \u{2014} \u{00e9} \u{20ac}"
+                        .to_owned()
                 },
                 Token::Eof,
             ]
