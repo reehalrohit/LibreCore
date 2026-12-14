@@ -234,6 +234,20 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
         .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '>' | '/'))
 }
 
+/// Parses malformed declarations and processing-instruction-like input as a bogus comment.
+fn parse_bogus_comment(characters: &[char], cursor: &mut usize) -> Token {
+    *cursor += 2;
+    let start = *cursor;
+    while *cursor < characters.len() && characters[*cursor] != '>' {
+        *cursor += 1;
+    }
+    let data = characters[start..*cursor].iter().collect();
+    if *cursor < characters.len() {
+        *cursor += 1;
+    }
+    Token::Comment { data }
+}
+
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 4;
 
