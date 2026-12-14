@@ -1,0 +1,46 @@
+# Selected tree-construction cases from web-platform-tests/wpt:
+# html/syntax/parsing/resources/tests1.dat
+# Revision: 8adb609c3585f9bc439c437d771f60ba8ed5cde7
+# Expected trees are preserved in the WPT #document format.
+
+#data
+Test
+#document
+| <html>
+|   <head>
+|   <body>
+|     "Test"
+
+#data
+<p>One<p>Two
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "One"
+|     <p>
+|       "Two"
+
+#data
+<b><table><td><i></table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <table>
+|         <tbody>
+|           <tr>
+|             <td>
+|               <i>
+
+#data
+<p><hr></p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|     <hr>
+|     <p>
