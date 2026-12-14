@@ -82,10 +82,14 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     leading_document_comments += 1;
                 }
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {}
-                Token::StartTag { name, attributes, .. } if name == "html" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag { name, attributes, .. } if name == "head" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "head" => {
                     merge_dom_attributes(&mut tree, head, attributes)?;
                     mode = InsertionMode::InHead;
                 }
@@ -112,13 +116,19 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     mode = InsertionMode::AfterHead;
                     reprocess = true;
                 }
-                Token::StartTag { name, attributes, .. } if name == "html" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag { name, attributes, .. } if name == "head" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "head" => {
                     merge_dom_attributes(&mut tree, head, attributes)?;
                 }
-                Token::StartTag { name, attributes, .. } if is_head_element(name) => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if is_head_element(name) => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
                 Token::StartTag { name: "body", .. } => {
@@ -158,10 +168,14 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
                 }
-                Token::StartTag { name, attributes, .. } if name == "html" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag { name, attributes, .. } if name == "body" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "body" => {
                     let body_node = tree.create_element("body", dom_attributes(attributes))?;
                     tree.append_child(html, body_node)?;
                     open_elements = vec![html, body_node];
@@ -183,15 +197,21 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::Doctype { .. } | Token::Eof => {
                     reached_eof = matches!(token, Token::Eof);
                 }
-                Token::StartTag { name, attributes, .. } if name == "html" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
                 }
-                Token::StartTag { name, attributes, .. } if name == "body" => {
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "body" => {
                     if let Some(body_node) = body {
                         merge_dom_attributes(&mut tree, body_node, attributes)?;
                     }
                 }
-                Token::StartTag { name, attributes, .. } => {
+                Token::StartTag {
+                    name, attributes, ..
+                } => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
                 Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
