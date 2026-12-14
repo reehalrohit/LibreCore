@@ -368,7 +368,15 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::StartTag { name, .. }
                     if matches!(
                         name.as_str(),
-                        "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+                        "caption"
+                            | "col"
+                            | "colgroup"
+                            | "tbody"
+                            | "td"
+                            | "tfoot"
+                            | "th"
+                            | "thead"
+                            | "tr"
                     ) =>
                 {
                     close_arena_element("caption", &mut tree, document, &mut open_elements)?;
