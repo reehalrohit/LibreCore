@@ -1,0 +1,59 @@
+# LibreCore architecture
+
+## Goals
+
+LibreCore is intended to become an independent browser engine and browser application. Its HTML, CSS, DOM, layout, rendering and JavaScript implementations are project-owned code. It must not use Chromium, Gecko or Android WebView as its web rendering engine.
+
+The first platform is Android on ARM64. Platform-neutral engine crates should remain separate from Android application code so additional platforms can be considered later.
+
+## Current implementation boundary
+
+The initial workspace contains two small crates:
+
+- librecore-dom: owned nodes for documents, elements, text and comments. It is a minimal tree model, not the full DOM standard.
+- librecore-html: a limited tokenizer for basic tags, attributes, comments, doctypes and text. It is not a conforming WHATWG HTML tokenizer and does not construct a document tree.
+
+These limitations are deliberate. Each feature must become testable before the next subsystem depends on it.
+
+## Intended subsystem boundaries
+
+### HTML and DOM
+
+The HTML subsystem will eventually provide tokenization, tree construction, parser error recovery and integration with the DOM model. The DOM subsystem will grow toward standard node relationships, document APIs, mutation and event behavior.
+
+### CSS and style
+
+Separate crates are planned for CSS tokenization/parsing, selector matching, cascade and computed styles. CSS layout-affecting properties will feed the layout subsystem.
+
+### Layout and rendering
+
+Layout will compute geometry independently of the platform renderer. Rendering will translate display items into graphics operations. Platform-specific graphics integration must not leak into HTML or CSS parsing.
+
+### JavaScript (LibreJS)
+
+LibreJS is planned as an independent JavaScript implementation: lexer, parser, syntax tree, interpreter, bytecode/VM, memory management and standard built-ins. Browser APIs and DOM bindings will be layered on only after the language runtime has a tested foundation.
+
+### Networking and storage
+
+Networking will provide request/response abstractions and integrate carefully reviewed TLS and certificate-validation libraries. Storage will isolate cookies, cache and origin-scoped web storage. Security and origin checks must be designed before exposing these systems to page scripts.
+
+### Platform integration
+
+The Android application will use Kotlin for Android-facing UI and lifecycle integration, with a narrow native interface to Rust engine components. The engine must remain usable without Android-specific dependencies.
+
+## Dependency and licence policy
+
+The workspace starts without third-party Rust dependencies. Dependencies may be added for well-defined support functions such as TLS, image decoding, font handling or platform integration only after maintenance, security and licence review. Every dependency must be recorded for release notices and GPL compatibility review.
+
+## Security posture
+
+All web content is untrusted. Parsers must be defensive, avoid panics on malformed input, and receive fuzzing and regression tests as they mature. Network, storage and script execution must be constrained by explicit origin and permission boundaries. This early project is not yet safe or suitable for general-purpose browsing.
+
+## Engineering rules
+
+- Keep crates focused and independently testable.
+- Document incomplete or non-standard behavior.
+- Add regression tests for every parser or runtime bug.
+- Run formatting, linting and unit tests in CI.
+- Review dependencies before adoption.
+- Do not claim standards conformance without test evidence.
