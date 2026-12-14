@@ -503,8 +503,7 @@ fn decode_character_references(input: &str, in_attribute: bool) -> String {
             continue;
         }
 
-        if let Some((decoded, next_cursor)) =
-            decode_reference_at(&characters, cursor, in_attribute)
+        if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor, in_attribute)
         {
             output.push(decoded);
             cursor = next_cursor;
