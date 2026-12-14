@@ -768,11 +768,7 @@ mod tests {
                         },
                         Attribute {
                             name: "foo".to_owned(),
-                            value: None
-                        },
-                        Attribute {
-                            name: "=c".to_owned(),
-                            value: None
+                            value: Some("c".to_owned())
                         }
                     ],
                     self_closing: false
