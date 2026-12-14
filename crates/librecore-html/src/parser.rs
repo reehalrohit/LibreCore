@@ -246,7 +246,7 @@ mod tests {
     use librecore_dom::{DomTree, Node, NodeId, NodeKind};
 
     use super::{parse, parse_to_dom_tree, parse_tokens, parse_tokens_to_dom_tree};
-    use crate::tokenizer::tokenize;
+    use crate::tokenizer::{tokenize, Token};
 
     #[test]
     fn arena_and_owned_parsers_match_on_their_shared_html_subset() {
