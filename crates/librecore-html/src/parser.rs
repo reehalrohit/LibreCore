@@ -437,7 +437,9 @@ mod tests {
     fn assert_tree_equivalent(owned: &Node, arena: &DomTree, arena_id: NodeId) {
         assert_eq!(
             owned.kind(),
-            arena.node_kind(arena_id).expect("arena node identifier is valid")
+            arena
+                .node_kind(arena_id)
+                .expect("arena node identifier is valid")
         );
 
         let owned_children = owned.children();
