@@ -939,6 +939,48 @@ mod tests {
     }
 
     #[test]
+    fn arena_document_type_is_unique_and_must_precede_document_element() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let doctype = tree
+            .create_document_type("html", None, None)
+            .expect("doctype allocated");
+        let html = tree
+            .create_element("html", vec![])
+            .expect("html allocated");
+        let duplicate = tree
+            .create_document_type("svg", None, None)
+            .expect("second doctype allocated");
+        let late_doctype = tree
+            .create_document_type("html", None, None)
+            .expect("late doctype allocated");
+
+        tree.append_child(document, doctype)
+            .expect("Document accepts doctype");
+        tree.append_child(document, html)
+            .expect("document element follows doctype");
+        assert_eq!(
+            tree.append_child(document, duplicate),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(
+            tree.append_child(document, late_doctype),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(tree.children(document), Ok(&[doctype, html][..]));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+        assert_eq!(
+            tree.node_kind(doctype),
+            Ok(&NodeKind::DocumentType {
+                name: "html".to_owned(),
+                public_id: None,
+                system_id: None,
+            })
+        );
+        assert_eq!(tree.text_content(doctype), Ok(None));
+    }
+
+    #[test]
     fn document_replacement_validates_hierarchy_before_mutating() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
