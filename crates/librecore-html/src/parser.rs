@@ -146,7 +146,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                         attributes,
                     )?;
                 }
-                Token::EndTag { .. } => {}
+                Token::EndTag { name } => {
+                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                }
             },
             InsertionMode::InTableBody => match token {
                 Token::StartTag { name, attributes, .. } if name == "tr" => {
@@ -282,6 +284,11 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     mode = InsertionMode::InTable;
                     reprocess = true;
                 }
+                Token::StartTag { name, .. } if name == "table" => {
+                    close_arena_element("caption", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
                 Token::EndTag { name }
                     if matches!(
                         name.as_str(),
@@ -292,11 +299,22 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     mode = InsertionMode::InTable;
                     reprocess = true;
                 }
-                Token::Eof => reached_eof = true,
-                _ => {
-                    mode = InsertionMode::InBody;
-                    reprocess = true;
+                Token::StartTag { name, attributes, .. } => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
+                Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
+                Token::EndTag { name } => {
+                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Text { data } => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Doctype { .. } => {}
+                Token::Eof => reached_eof = true,
             },
             InsertionMode::InColumnGroup => match token {
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {
