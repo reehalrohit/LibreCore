@@ -1054,6 +1054,118 @@ mod tests {
     use crate::{Attribute, DomError, NodeKind};
 
     #[test]
+    fn arena_document_fragment_splices_children_and_is_left_empty() {
+        let mut tree = DomTree::new();
+        let parent = tree.create_element("div", vec![]).expect("parent allocated");
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent attached");
+        let fragment = tree
+            .create_document_fragment()
+            .expect("DocumentFragment allocated");
+        let text = tree.create_text("before").expect("text allocated");
+        let span = tree.create_element("span", vec![]).expect("span allocated");
+        let comment = tree.create_comment("after").expect("comment allocated");
+        tree.append_child(fragment, text).expect("fragment accepts text");
+        tree.append_child(fragment, span)
+            .expect("fragment accepts elements");
+        tree.append_child(fragment, comment)
+            .expect("fragment accepts comments");
+
+        tree.append_child(parent, fragment)
+            .expect("fragment children are spliced into parent");
+
+        assert_eq!(tree.children(parent), Ok(&[text, span, comment][..]));
+        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert_eq!(tree.parent(text), Ok(Some(parent)));
+        assert_eq!(tree.parent(span), Ok(Some(parent)));
+        assert_eq!(tree.parent(comment), Ok(Some(parent)));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn arena_document_accepts_valid_fragment_contents() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let fragment = tree
+            .create_document_fragment()
+            .expect("DocumentFragment allocated");
+        let before = tree.create_comment("before").expect("comment allocated");
+        let html = tree.create_element("html", vec![]).expect("html allocated");
+        let after = tree.create_comment("after").expect("comment allocated");
+        tree.append_child(fragment, before)
+            .expect("fragment accepts first comment");
+        tree.append_child(fragment, html)
+            .expect("fragment accepts document element candidate");
+        tree.append_child(fragment, after)
+            .expect("fragment accepts final comment");
+
+        tree.append_child(document, fragment)
+            .expect("valid fragment contents satisfy Document constraints");
+
+        assert_eq!(tree.children(document), Ok(&[before, html, after][..]));
+        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn arena_document_rejects_text_from_fragment_without_partial_insertion() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let fragment = tree
+            .create_document_fragment()
+            .expect("DocumentFragment allocated");
+        let html = tree.create_element("html", vec![]).expect("html allocated");
+        let text = tree.create_text("invalid here").expect("text allocated");
+        tree.append_child(fragment, html)
+            .expect("fragment accepts element");
+        tree.append_child(fragment, text)
+            .expect("fragment accepts text");
+
+        assert_eq!(
+            tree.append_child(document, fragment),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert!(tree.children(document).expect("document is valid").is_empty());
+        assert_eq!(tree.children(fragment), Ok(&[html, text][..]));
+        assert_eq!(tree.parent(html), Ok(Some(fragment)));
+        assert_eq!(tree.parent(text), Ok(Some(fragment)));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn arena_replace_child_splices_fragment_children_at_the_replaced_position() {
+        let mut tree = DomTree::new();
+        let parent = tree.create_element("div", vec![]).expect("parent allocated");
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent attached");
+        let before = tree.create_text("before").expect("text allocated");
+        let old = tree.create_text("old").expect("old text allocated");
+        let after = tree.create_text("after").expect("after text allocated");
+        for child in [before, old, after] {
+            tree.append_child(parent, child).expect("child attached");
+        }
+
+        let fragment = tree
+            .create_document_fragment()
+            .expect("DocumentFragment allocated");
+        let bold = tree.create_element("b", vec![]).expect("bold allocated");
+        let italic = tree.create_element("i", vec![]).expect("italic allocated");
+        tree.append_child(fragment, bold)
+            .expect("fragment accepts bold");
+        tree.append_child(fragment, italic)
+            .expect("fragment accepts italic");
+
+        assert_eq!(
+            tree.replace_child(parent, old, fragment),
+            Ok(old)
+        );
+        assert_eq!(tree.children(parent), Ok(&[before, bold, italic, after][..]));
+        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert_eq!(tree.parent(old), Ok(None));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
     fn document_hierarchy_rejects_text_and_multiple_document_elements() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
