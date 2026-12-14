@@ -4,8 +4,8 @@
 //! Inputs are selected from the tree-construction fixture at:
 //! https://github.com/web-platform-tests/wpt/blob/8adb609c3585f9bc439c437d771f60ba8ed5cde7/html/syntax/parsing/resources/tests1.dat
 //!
-//! This checks tokenizer output for fixture inputs and verifies that parsing produces a valid
-//! arena. It does not yet compare complete DOM serializations against the WPT expected trees.
+//! This checks tokenizer output and selected DOM relationships for five inputs from that
+//! fixture. It is a small smoke subset, not a complete html5lib/WPT fixture runner.
 
 use librecore_dom::NodeKind;
 use librecore_html::{parse_to_dom_tree, tokenize, Token};
@@ -126,13 +126,30 @@ fn wpt_fixture_line_break_input_emits_void_element_tokens() {
     let body = tree.children(html).expect("html element is valid")[1];
     let children = tree.children(body).expect("body element is valid");
     let expected = [
-        NodeKind::Text { data: "Line1".to_owned() },
-        NodeKind::Element { local_name: "br".to_owned(), attributes: vec![] },
-        NodeKind::Text { data: "Line2".to_owned() },
-        NodeKind::Element { local_name: "br".to_owned(), attributes: vec![] },
-        NodeKind::Text { data: "Line3".to_owned() },
-        NodeKind::Element { local_name: "br".to_owned(), attributes: vec![] },
-        NodeKind::Text { data: "Line4".to_owned() },
+        NodeKind::Text {
+            data: "Line1".to_owned(),
+        },
+        NodeKind::Element {
+            local_name: "br".to_owned(),
+            attributes: vec![],
+        },
+        NodeKind::Text {
+            data: "Line2".to_owned(),
+        },
+        NodeKind::Element {
+            local_name: "br".to_owned(),
+            attributes: vec![],
+        },
+        NodeKind::Text {
+            data: "Line3".to_owned(),
+        },
+        NodeKind::Element {
+            local_name: "br".to_owned(),
+            attributes: vec![],
+        },
+        NodeKind::Text {
+            data: "Line4".to_owned(),
+        },
     ];
     assert_eq!(children.len(), expected.len());
     for (actual, expected) in children.iter().zip(expected.iter()) {
