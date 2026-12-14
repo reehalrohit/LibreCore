@@ -445,10 +445,12 @@ fn close_arena_list_item(
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
+    let mut found_item = false;
     for node in open_elements.iter().rev() {
         let name = tree.local_name(*node)?;
         if name == "li" {
-            return close_arena_element("li", tree, document, open_elements);
+            found_item = true;
+            break;
         }
         if matches!(
             name,
@@ -456,6 +458,9 @@ fn close_arena_list_item(
         ) {
             break;
         }
+    }
+    if found_item {
+        close_arena_element("li", tree, document, open_elements)?;
     }
     Ok(())
 }
@@ -465,14 +470,19 @@ fn close_arena_definition_item(
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
+    let mut matching_item = None;
     for node in open_elements.iter().rev() {
         let name = tree.local_name(*node)?;
         if matches!(name, "dt" | "dd") {
-            return close_arena_element(name, tree, document, open_elements);
+            matching_item = Some(name.to_owned());
+            break;
         }
         if matches!(name, "div" | "dl" | "html" | "table" | "td" | "th") {
             break;
         }
+    }
+    if let Some(name) = matching_item {
+        close_arena_element(&name, tree, document, open_elements)?;
     }
     Ok(())
 }
@@ -482,14 +492,19 @@ fn close_arena_heading(
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
+    let mut matching_heading = None;
     for node in open_elements.iter().rev() {
         let name = tree.local_name(*node)?;
         if is_heading(name) {
-            return close_arena_element(name, tree, document, open_elements);
+            matching_heading = Some(name.to_owned());
+            break;
         }
         if matches!(name, "address" | "div" | "p" | "table" | "td" | "th") {
             break;
         }
+    }
+    if let Some(name) = matching_heading {
+        close_arena_element(&name, tree, document, open_elements)?;
     }
     Ok(())
 }
