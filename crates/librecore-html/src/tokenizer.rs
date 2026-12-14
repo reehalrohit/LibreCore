@@ -152,7 +152,7 @@ fn is_doctype_start(characters: &[char], cursor: usize) -> bool {
 
     characters
         .get(cursor + "<!doctype".len())
-        .is_some_and(|character| character.is_ascii_whitespace() || *character == '>')
+        .is_some_and(|character| is_html_whitespace(*character) || *character == '>')
 }
 
 fn is_markup_start(characters: &[char], cursor: usize) -> bool {
@@ -221,7 +221,7 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
     let name_end = cursor + 2 + tag_name.chars().count();
     characters
         .get(name_end)
-        .is_some_and(|character| character.is_ascii_whitespace() || matches!(character, '>' | '/'))
+        .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '>' | '/'))
 }
 
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
@@ -248,7 +248,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
     let start = *cursor;
 
     while *cursor < characters.len()
-        && !characters[*cursor].is_ascii_whitespace()
+        && !is_html_whitespace(characters[*cursor])
         && characters[*cursor] != '>'
     {
         *cursor += 1;
@@ -269,7 +269,7 @@ fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
     let start = *cursor;
 
     while *cursor < characters.len()
-        && !characters[*cursor].is_ascii_whitespace()
+        && !is_html_whitespace(characters[*cursor])
         && characters[*cursor] != '>'
     {
         *cursor += 1;
@@ -334,7 +334,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
 
         let attribute_start = *cursor;
         while *cursor < characters.len()
-            && !characters[*cursor].is_ascii_whitespace()
+            && !is_html_whitespace(characters[*cursor])
             && !matches!(characters[*cursor], '=' | '>')
         {
             *cursor += 1;
@@ -390,7 +390,7 @@ fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
         _ => {
             let start = *cursor;
             while *cursor < characters.len()
-                && !characters[*cursor].is_ascii_whitespace()
+                && !is_html_whitespace(characters[*cursor])
                 && characters[*cursor] != '>'
             {
                 *cursor += 1;
@@ -488,14 +488,19 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
     Some((decoded, cursor + 1))
 }
 
+/// Returns true for the five whitespace characters recognized by HTML tokenization.
+fn is_html_whitespace(character: char) -> bool {
+    matches!(character, '\\t' | '\\n' | '\\u{000c}' | '\\r' | ' ')
+}
+
 fn is_tag_name_character(character: char) -> bool {
-    !character.is_ascii_whitespace() && !matches!(character, '/' | '>')
+    !is_html_whitespace(character) && !matches!(character, '/' | '>')
 }
 
 fn skip_whitespace(characters: &[char], cursor: &mut usize) {
     while characters
         .get(*cursor)
-        .is_some_and(|character| character.is_ascii_whitespace())
+        .is_some_and(|character| is_html_whitespace(*character))
     {
         *cursor += 1;
     }
@@ -710,6 +715,26 @@ mod tests {
                     ],
                     self_closing: false
                 },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn treats_only_html_whitespace_as_tag_and_attribute_separators() {
+        assert_eq!(
+            tokenize("<p\\u{000b}data\\u{000b}name=value>text</p>"),
+            vec![
+                Token::StartTag {
+                    name: "p\\u{000b}data\\u{000b}name".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "name".to_owned(),
+                        value: Some("value".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::Text { data: "text".to_owned() },
+                Token::EndTag { name: "p".to_owned() },
                 Token::Eof
             ]
         );
