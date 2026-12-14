@@ -1124,6 +1124,65 @@ mod tests {
     }
 
     #[test]
+    fn caption_with_nested_markup_stays_in_caption_insertion_mode() {
+        let document = parse(
+            "<table><caption><span>Caption</span></caption><tbody><tr><td>cell</td></tr></tbody></table>",
+        );
+        let table = element_named(body_element(&document), "table");
+        let children = table.children();
+        assert_eq!(children.len(), 2);
+        let caption = element_named(table, "caption");
+        let span = element_named(caption, "span");
+        assert_eq!(span.text_content(), Some("Caption".to_owned()));
+        assert_eq!(element_name(&children[1]), Some("tbody"));
+    }
+
+    #[test]
+    fn nested_table_restores_the_outer_cell_insertion_mode() {
+        let document = parse(
+            "<table><tr><td>before<table><tr><td>inner</td></tr></table>after</td></tr></table>",
+        );
+        let outer_table = element_named(body_element(&document), "table");
+        let outer_row = element_named(element_named(outer_table, "tbody"), "tr");
+        let outer_cell = element_named(outer_row, "td");
+        let children = outer_cell.children();
+        assert_eq!(children.len(), 3);
+        assert!(matches!(children[0].kind(), NodeKind::Text { data } if data == "before"));
+        assert_eq!(element_name(&children[1]), Some("table"));
+        assert!(matches!(children[2].kind(), NodeKind::Text { data } if data == "after"));
+        let inner_table = &children[1];
+        let inner_cell = element_named(
+            element_named(element_named(inner_table, "tbody"), "tr"),
+            "td",
+        );
+        assert_eq!(inner_cell.text_content(), Some("inner".to_owned()));
+    }
+
+    #[test]
+    fn a_new_table_start_tag_closes_and_reprocesses_the_previous_table() {
+        let document = parse(
+            "<table><tr><td>first</td></tr><table><tr><td>second</td></tr></table>",
+        );
+        let body = body_element(&document);
+        let tables: Vec<_> = body
+            .children()
+            .iter()
+            .filter(|node| matches!(node.kind(), NodeKind::Element { local_name, .. } if local_name == "table"))
+            .collect();
+        assert_eq!(tables.len(), 2);
+        let first_cell = element_named(
+            element_named(element_named(tables[0], "tbody"), "tr"),
+            "td",
+        );
+        let second_cell = element_named(
+            element_named(element_named(tables[1], "tbody"), "tr"),
+            "td",
+        );
+        assert_eq!(first_cell.text_content(), Some("first".to_owned()));
+        assert_eq!(second_cell.text_content(), Some("second".to_owned()));
+    }
+
+    #[test]
     fn unrelated_end_tags_inside_head_do_not_implicitly_close_head() {
         let document = parse("<script><div></script></div><title><p></title><p><p>");
         let head = head_element(&document);
