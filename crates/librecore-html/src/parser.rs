@@ -511,6 +511,16 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     }
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
+                Token::StartTag { name, .. } if name == "hr" => {
+                    if open_elements.last().copied().is_some_and(|node| {
+                        matches!(tree.local_name(node), Ok(local_name) if matches!(local_name, "option" | "optgroup"))
+                    }) {
+                        let current_name = tree.local_name(*open_elements.last().ok_or(DomError::HierarchyRequest)?)?;
+                        close_arena_element(current_name, &mut tree, document, &mut open_elements)?;
+                    }
+                    let horizontal_rule = tree.create_element("hr", Vec::new())?;
+                    append_arena_node(&mut tree, document, &open_elements, horizontal_rule)?;
+                }
                 Token::StartTag { name, .. } if name == "select" => {
                     if find_element_in_select_scope(&tree, &open_elements)? {
                         close_arena_element("select", &mut tree, document, &mut open_elements)?;
@@ -1340,6 +1350,22 @@ mod tests {
             element_name(body.children().last().expect("trailing p exists")),
             Some("p")
         );
+    }
+
+    #[test]
+    fn hr_in_select_closes_the_option_and_is_inserted_as_a_void_element() {
+        let document = parse("<select><optgroup><option>one<hr>after</optgroup></select>");
+        let select = element_named(body_element(&document), "select");
+        let group = element_named(select, "optgroup");
+        let children = group.children();
+        assert_eq!(children.len(), 3);
+        assert_eq!(element_name(&children[0]), Some("option"));
+        assert_eq!(children[0].text_content(), Some("one".to_owned()));
+        assert_eq!(element_name(&children[1]), Some("hr"));
+        assert!(matches!(
+            children[2].kind(),
+            NodeKind::Text { data } if data == "after"
+        ));
     }
 
     #[test]
