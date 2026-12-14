@@ -845,6 +845,56 @@ mod tests {
     use crate::{Attribute, DomError, NodeKind};
 
     #[test]
+    fn document_hierarchy_rejects_text_and_multiple_document_elements() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let html = tree.create_element("html", vec![]).expect("html allocated");
+        let body = tree.create_element("body", vec![]).expect("body allocated");
+        let text = tree.create_text("outside").expect("text allocated");
+        let comment = tree.create_comment("allowed").expect("comment allocated");
+
+        assert_eq!(
+            tree.append_child(document, text),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        tree.append_child(document, comment)
+            .expect("Document accepts comments");
+        tree.append_child(document, html)
+            .expect("Document accepts one element");
+        assert_eq!(
+            tree.append_child(document, body),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(tree.children(document), Ok(&[comment, html][..]));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn document_replacement_validates_hierarchy_before_mutating() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let html = tree.create_element("html", vec![]).expect("html allocated");
+        let replacement = tree.create_element("main", vec![]).expect("replacement allocated");
+        let text = tree.create_text("invalid").expect("text allocated");
+
+        tree.append_child(document, html).expect("html attached");
+        assert_eq!(
+            tree.replace_child(document, html, text),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(tree.children(document), Ok(&[html][..]));
+        assert_eq!(tree.parent(html), Ok(Some(document)));
+        assert_eq!(tree.parent(text), Ok(None));
+
+        assert_eq!(
+            tree.replace_child(document, html, replacement),
+            Ok(html)
+        );
+        assert_eq!(tree.children(document), Ok(&[replacement][..]));
+        assert_eq!(tree.validate_invariants(), Ok(()));
+    }
+
+    #[test]
     fn arena_elements_support_attribute_access_and_mutation() {
         let mut tree = DomTree::new();
         let element = tree
