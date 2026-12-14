@@ -81,6 +81,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         let token = &tokens[index];
         let mut reprocess = false;
 
+        match mode {
             InsertionMode::InTable => match token {
                 Token::Text { data } if data.chars().all(is_html_whitespace) => {
                     append_arena_text(&mut tree, document, &open_elements, data)?;
