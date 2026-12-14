@@ -454,7 +454,17 @@ fn close_arena_list_item(
         }
         if matches!(
             name,
-            "applet" | "caption" | "html" | "marquee" | "object" | "ol" | "table" | "template" | "td" | "th" | "ul"
+            "applet"
+                | "caption"
+                | "html"
+                | "marquee"
+                | "object"
+                | "ol"
+                | "table"
+                | "template"
+                | "td"
+                | "th"
+                | "ul"
         ) {
             break;
         }
