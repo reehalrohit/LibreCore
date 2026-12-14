@@ -29,6 +29,17 @@ fn wpt_fixture_text_only_input_tokenizes_and_builds_a_valid_document() {
         .children(tree.document_node())
         .expect("Document is valid")[0];
     assert_eq!(tree.local_name(html), Ok("html"));
+    let children = tree.children(html).expect("html element is valid");
+    assert_eq!(tree.local_name(children[0]), Ok("head"));
+    assert_eq!(tree.local_name(children[1]), Ok("body"));
+    let body_children = tree.children(children[1]).expect("body element is valid");
+    assert_eq!(body_children.len(), 1);
+    assert_eq!(
+        tree.node_kind(body_children[0]),
+        Ok(&NodeKind::Text {
+            data: "Test".to_owned()
+        })
+    );
 }
 
 #[test]
@@ -67,6 +78,8 @@ fn wpt_fixture_repeated_paragraph_input_keeps_tokens_in_source_order() {
     assert_eq!(paragraphs.len(), 2);
     assert_eq!(tree.local_name(paragraphs[0]), Ok("p"));
     assert_eq!(tree.local_name(paragraphs[1]), Ok("p"));
+    assert_eq!(tree.text_content(paragraphs[0]), Ok(Some("One".to_owned())));
+    assert_eq!(tree.text_content(paragraphs[1]), Ok(Some("Two".to_owned())));
 }
 
 #[test]
@@ -109,6 +122,22 @@ fn wpt_fixture_line_break_input_emits_void_element_tokens() {
         parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4").expect("WPT fixture input parses");
     tree.validate_invariants()
         .expect("parser output maintains DOM invariants");
+    let html = tree.children(tree.document_node()).expect("Document is valid")[0];
+    let body = tree.children(html).expect("html element is valid")[1];
+    let children = tree.children(body).expect("body element is valid");
+    let expected = [
+        NodeKind::Text { data: "Line1".to_owned() },
+        NodeKind::Element { local_name: "br".to_owned(), attributes: vec![] },
+        NodeKind::Text { data: "Line2".to_owned() },
+        NodeKind::Element { local_name: "br".to_owned(), attributes: vec![] },
+        NodeKind::Text { data: "Line3".to_owned() },
+        NodeKind::Element { local_name: "br".to_owned(), attributes: vec![] },
+        NodeKind::Text { data: "Line4".to_owned() },
+    ];
+    assert_eq!(children.len(), expected.len());
+    for (actual, expected) in children.iter().zip(expected.iter()) {
+        assert_eq!(tree.node_kind(*actual), Ok(expected));
+    }
 }
 
 #[test]
