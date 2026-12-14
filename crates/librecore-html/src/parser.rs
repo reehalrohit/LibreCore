@@ -108,6 +108,17 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                     mode = select_insertion_mode(&tree, &open_elements)?;
                 }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "input"
+                    && attributes.iter().any(|attribute| {
+                        attribute.name == "type"
+                            && attribute.value.as_deref().is_some_and(|value| value.eq_ignore_ascii_case("hidden"))
+                    }) =>
+                {
+                    let input = tree.create_element(name, dom_attributes(attributes))?;
+                    append_arena_node(&mut tree, document, &open_elements, input)?;
+                }
                 Token::Text { data } => {
                     pending_table_text.push_str(data);
                     mode = InsertionMode::InTableText;
@@ -1587,6 +1598,23 @@ mod tests {
         let row = element_named(&children[1], "tr");
         let cell = element_named(row, "td");
         assert_eq!(cell.text_content(), Some("row".to_owned()));
+    }
+
+    #[test]
+    fn hidden_input_inside_table_is_inserted_in_table_without_foster_parenting() {
+        let document = parse(
+            "<table><input type='hidden' id='marker'><tr><td>cell</td></tr></table>",
+        );
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 1);
+        let table = element_named(body, "table");
+        let children = table.children();
+        assert_eq!(children.len(), 2);
+        assert_eq!(element_name(&children[0]), Some("input"));
+        assert_eq!(children[0].get_attribute("type"), Ok(Some("hidden")));
+        assert_eq!(children[0].get_attribute("id"), Ok(Some("marker")));
+        let cell = element_named(element_named(&children[1], "tr"), "td");
+        assert_eq!(cell.text_content(), Some("cell".to_owned()));
     }
 
     #[test]
