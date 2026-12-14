@@ -181,6 +181,24 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
             },
             InsertionMode::InTableBody => match token {
+                Token::StartTag { name, .. }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "col" | "colgroup" | "tbody" | "tfoot" | "thead"
+                    ) =>
+                {
+                    if find_element_in_table_scope(
+                        &tree,
+                        &open_elements,
+                        &["tbody", "thead", "tfoot"],
+                    )?
+                    .is_some()
+                    {
+                        close_current_table_section(&mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InTable;
+                        reprocess = true;
+                    }
+                }
                 Token::StartTag {
                     name, attributes, ..
                 } if name == "tr" => {
@@ -220,6 +238,18 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
             },
             InsertionMode::InRow => match token {
+                Token::StartTag { name, .. }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "col" | "colgroup" | "tbody" | "tfoot" | "thead" | "tr"
+                    ) =>
+                {
+                    if find_element_in_table_scope(&tree, &open_elements, &["tr"])?.is_some() {
+                        close_arena_element("tr", &mut tree, document, &mut open_elements)?;
+                        mode = InsertionMode::InTableBody;
+                        reprocess = true;
+                    }
+                }
                 Token::StartTag {
                     name, attributes, ..
                 } if matches!(name.as_str(), "td" | "th") => {
@@ -259,13 +289,22 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                         mode = InsertionMode::InRow;
                     }
                 }
-                Token::StartTag { name, .. } if matches!(name.as_str(), "td" | "th") => {
-                    close_current_cell(&mut tree, document, &mut open_elements)?;
-                    mode = InsertionMode::InRow;
-                    reprocess = true;
+                Token::StartTag { name, .. }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+                    ) =>
+                {
+                    if close_current_cell(&mut tree, document, &mut open_elements)? {
+                        mode = InsertionMode::InRow;
+                        reprocess = true;
+                    }
                 }
                 Token::EndTag { name }
-                    if matches!(name.as_str(), "table" | "tr" | "tbody" | "thead" | "tfoot") =>
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "col" | "colgroup" | "table" | "tbody" | "tfoot" | "thead" | "tr"
+                    ) =>
                 {
                     if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some()
                         && close_current_cell(&mut tree, document, &mut open_elements)?
@@ -311,6 +350,16 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::Eof => reached_eof = true,
             },
             InsertionMode::InCaption => match token {
+                Token::StartTag { name, .. }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+                    ) =>
+                {
+                    close_arena_element("caption", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
                 Token::EndTag { name } if name == "caption" => {
                     close_arena_element("caption", &mut tree, document, &mut open_elements)?;
                     mode = InsertionMode::InTable;
@@ -1154,6 +1203,53 @@ mod tests {
         let table = &body.children()[1];
         let tbody = element_named(table, "tbody");
         let row = element_named(tbody, "tr");
+        let cell = element_named(row, "td");
+        assert_eq!(cell.text_content(), Some("cell".to_owned()));
+    }
+
+    #[test]
+    fn a_new_row_start_tag_closes_the_previous_cell_and_row() {
+        let document = parse("<table><tbody><tr><td>first<tr><td>second</tbody></table>");
+        let table = element_named(body_element(&document), "table");
+        let tbody = element_named(table, "tbody");
+        let rows = tbody.children();
+        assert_eq!(rows.len(), 2);
+        let first_cell = element_named(&rows[0], "td");
+        let second_cell = element_named(&rows[1], "td");
+        assert_eq!(first_cell.text_content(), Some("first".to_owned()));
+        assert_eq!(second_cell.text_content(), Some("second".to_owned()));
+    }
+
+    #[test]
+    fn a_new_table_section_closes_the_previous_section() {
+        let document = parse(
+            "<table><tbody><tr><td>body</td></tr><tfoot><tr><td>foot</td></tr></tfoot></table>",
+        );
+        let table = element_named(body_element(&document), "table");
+        let sections = table.children();
+        assert_eq!(sections.len(), 2);
+        assert_eq!(element_name(&sections[0]), Some("tbody"));
+        assert_eq!(element_name(&sections[1]), Some("tfoot"));
+        assert_eq!(
+            element_named(element_named(&sections[0], "tr"), "td").text_content(),
+            Some("body".to_owned())
+        );
+        assert_eq!(
+            element_named(element_named(&sections[1], "tr"), "td").text_content(),
+            Some("foot".to_owned())
+        );
+    }
+
+    #[test]
+    fn table_structure_tokens_inside_caption_close_and_reprocess_caption() {
+        let document = parse("<table><caption>caption<tr><td>cell</td></tr></table>");
+        let table = element_named(body_element(&document), "table");
+        let children = table.children();
+        assert_eq!(children.len(), 2);
+        assert_eq!(element_name(&children[0]), Some("caption"));
+        assert_eq!(children[0].text_content(), Some("caption".to_owned()));
+        assert_eq!(element_name(&children[1]), Some("tbody"));
+        let row = element_named(&children[1], "tr");
         let cell = element_named(row, "td");
         assert_eq!(cell.text_content(), Some("cell".to_owned()));
     }
