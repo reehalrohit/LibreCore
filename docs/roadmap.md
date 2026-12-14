@@ -27,6 +27,8 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Enforce the initial Document child constraints in owned and arena mutation APIs (comments plus at most one element; no Text or nested Document nodes).
 - [x] Add validated owned-node child replacement and regression coverage for Document replacement.
 - [x] Add an initial insertion-mode state machine for BeforeHead, InHead, AfterHead and partial InBody, including implied head/body elements.
+- [x] Add an initial table insertion-mode slice for table sections, rows, cells, captions and column groups, with basic nested-table mode restoration.
+- [x] Add bounded foster parenting for non-whitespace table text and fostered elements, with malformed table recovery tests.
 - [ ] Complete standards-oriented HTML tree construction, including initial/doctype modes, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
@@ -43,7 +45,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Add a project-owned malformed-input regression corpus that checks parser termination and DOM invariants.
 - [x] Add focused recovery for unmatched paragraph and break end tags, heading closure, nested list-item scope, and unrelated end tags in the head.
 - [ ] Comprehensive parser error-recovery tests with expected tree and parse-error outcomes across the WHATWG cases.
-- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with six fixture cases run as a dedicated CI step.
+- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with seven fixture cases run as a dedicated CI step.
 - [ ] Full WPT harness, expected-DOM comparison and broad tokenizer/tree-construction corpus.
 
 ## Phase 2 — CSS and layout
