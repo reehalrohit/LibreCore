@@ -1085,7 +1085,9 @@ mod tests {
     fn invariant_audit_accepts_attached_and_detached_nodes_after_mutations() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
-        let root = tree.create_element("root", vec![]).expect("root is allocated");
+        let root = tree
+            .create_element("root", vec![])
+            .expect("root is allocated");
         tree.append_child(document, root).expect("root is attached");
         let first_parent = tree
             .create_element("first", vec![])
@@ -1122,10 +1124,7 @@ mod tests {
         tree.insert_child(root, 0, second_parent)
             .expect("same-parent move reorders document children");
         assert_eq!(tree.validate_invariants(), Ok(()));
-        assert_eq!(
-            tree.children(root),
-            Ok(&[second_parent, first_parent][..])
-        );
+        assert_eq!(tree.children(root), Ok(&[second_parent, first_parent][..]));
 
         tree.remove_child(second_parent, child)
             .expect("child is detached");
@@ -1298,7 +1297,9 @@ mod tests {
     fn arena_nodes_have_stable_ids_and_parent_relationships() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
-        let root = tree.create_element("root", vec![]).expect("root is allocated");
+        let root = tree
+            .create_element("root", vec![])
+            .expect("root is allocated");
         tree.append_child(document, root).expect("root is attached");
         let left = tree
             .create_element("left", vec![])
