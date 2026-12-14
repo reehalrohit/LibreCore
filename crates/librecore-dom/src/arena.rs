@@ -1180,11 +1180,11 @@ mod tests {
         );
         assert_eq!(tree.parent(detached), Ok(None));
         assert_eq!(tree.parent(moved), Ok(Some(first_parent)));
-        assert!(tree.children(second_parent).expect("second is valid").is_empty());
-        assert_eq!(
-            tree.children(first_parent),
-            Ok(&[moved][..])
-        );
+        assert!(tree
+            .children(second_parent)
+            .expect("second is valid")
+            .is_empty());
+        assert_eq!(tree.children(first_parent), Ok(&[moved][..]));
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
 
@@ -1208,10 +1208,7 @@ mod tests {
         }
 
         assert_eq!(tree.replace_child(parent, old, replacement), Ok(old));
-        assert_eq!(
-            tree.children(parent),
-            Ok(&[before, replacement, after][..])
-        );
+        assert_eq!(tree.children(parent), Ok(&[before, replacement, after][..]));
         assert_eq!(tree.parent(old), Ok(None));
         assert_eq!(tree.parent(replacement), Ok(Some(parent)));
 
@@ -1256,10 +1253,7 @@ mod tests {
             tree.replace_child(parent, document, child),
             Err(DomError::NotAChild)
         );
-        assert_eq!(
-            tree.children(parent),
-            Ok(&[child, descendant][..])
-        );
+        assert_eq!(tree.children(parent), Ok(&[child, descendant][..]));
         assert_eq!(tree.parent(child), Ok(Some(parent)));
         assert_eq!(tree.parent(descendant), Ok(Some(parent)));
         assert_eq!(tree.validate_invariants(), Ok(()));
