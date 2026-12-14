@@ -333,12 +333,11 @@ fn decode_reference_at(characters: &[char], ampersand: usize) -> Option<(char, u
 
     for (name, value) in NAMED_REFERENCES {
         let end = next + name.chars().count();
-        let candidate: String = characters
-            .get(next..end)?
-            .iter()
-            .collect();
-        if candidate == name {
-            return Some((value, end));
+        if let Some(candidate) = characters.get(next..end) {
+            let candidate: String = candidate.iter().collect();
+            if candidate == name {
+                return Some((value, end));
+            }
         }
     }
 
@@ -505,6 +504,19 @@ mod tests {
             vec![
                 Token::Text {
                     data: "A & B <C> \"D\" 'E' \\u{00a0}".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_short_named_references_at_end_of_text() {
+        assert_eq!(
+            tokenize("end &lt;"),
+            vec![
+                Token::Text {
+                    data: "end <".to_owned()
                 },
                 Token::Eof
             ]
