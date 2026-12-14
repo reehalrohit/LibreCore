@@ -341,12 +341,12 @@ impl Node {
                 if index > self.children.len() {
                     return Err(DomError::IndexOutOfBounds);
                 }
-                match child.kind {
+                match &child.kind {
                     NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
                     _ => return Err(DomError::InvalidDocumentStructure),
                 }
-                if matches!(child.kind, NodeKind::Element { .. })
-                    && self.children.iter().any(|node| matches!(node.kind, NodeKind::Element { .. }))
+                if matches!(&child.kind, NodeKind::Element { .. })
+                    && self.children.iter().any(|node| matches!(&node.kind, NodeKind::Element { .. }))
                 {
                     return Err(DomError::InvalidDocumentStructure);
                 }
@@ -393,17 +393,28 @@ mod tests {
     use super::{Attribute, DomError, Node, NodeKind};
 
     #[test]
-    fn document_can_contain_elements_and_text() {
+    fn document_accepts_one_element_and_comments_but_not_text() {
         let mut document = Node::document();
         let mut html = Node::element("html", vec![Attribute::new("lang", "en")]);
         html.append_child(Node::text("hello"))
             .expect("element accepts children");
         document
+            .append_child(Node::comment("before"))
+            .expect("document accepts comments");
+        document
             .append_child(html)
-            .expect("document accepts children");
+            .expect("document accepts its document element");
 
-        assert_eq!(document.children().len(), 1);
-        assert_eq!(document.children()[0].children().len(), 1);
+        assert_eq!(document.children().len(), 2);
+        assert_eq!(document.children()[1].children().len(), 1);
+        assert_eq!(
+            document.append_child(Node::text("outside")),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert_eq!(
+            document.append_child(Node::element("body", vec![])),
+            Err(DomError::InvalidDocumentStructure)
+        );
         assert!(matches!(document.kind(), NodeKind::Document));
     }
 
