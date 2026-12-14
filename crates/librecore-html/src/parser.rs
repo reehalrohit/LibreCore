@@ -292,7 +292,15 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::StartTag { name, .. }
                     if matches!(
                         name.as_str(),
-                        "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+                        "caption"
+                            | "col"
+                            | "colgroup"
+                            | "tbody"
+                            | "td"
+                            | "tfoot"
+                            | "th"
+                            | "thead"
+                            | "tr"
                     ) =>
                 {
                     if close_current_cell(&mut tree, document, &mut open_elements)? {
@@ -303,7 +311,14 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::EndTag { name }
                     if matches!(
                         name.as_str(),
-                        "caption" | "col" | "colgroup" | "table" | "tbody" | "tfoot" | "thead" | "tr"
+                        "caption"
+                            | "col"
+                            | "colgroup"
+                            | "table"
+                            | "tbody"
+                            | "tfoot"
+                            | "thead"
+                            | "tr"
                     ) =>
                 {
                     if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some()
