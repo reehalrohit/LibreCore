@@ -515,8 +515,10 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     if open_elements.last().copied().is_some_and(|node| {
                         matches!(tree.local_name(node), Ok(local_name) if matches!(local_name, "option" | "optgroup"))
                     }) {
-                        let current_name = tree.local_name(*open_elements.last().ok_or(DomError::HierarchyRequest)?)?;
-                        close_arena_element(current_name, &mut tree, document, &mut open_elements)?;
+                        let current_name = tree
+                            .local_name(*open_elements.last().ok_or(DomError::HierarchyRequest)?)?
+                            .to_owned();
+                        close_arena_element(&current_name, &mut tree, document, &mut open_elements)?;
                     }
                     let horizontal_rule = tree.create_element("hr", Vec::new())?;
                     append_arena_node(&mut tree, document, &open_elements, horizontal_rule)?;
