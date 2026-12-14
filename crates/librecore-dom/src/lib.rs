@@ -595,6 +595,69 @@ mod tests {
     }
 
     #[test]
+    fn owned_document_fragment_cannot_hold_document_type_or_nested_document() {
+        let mut fragment = Node::document_fragment();
+        assert_eq!(
+            fragment.append_child(Node::document_type("html", None, None)),
+            Err(DomError::HierarchyRequest)
+        );
+        assert_eq!(
+            fragment.append_child(Node::document()),
+            Err(DomError::HierarchyRequest)
+        );
+        assert!(fragment.children().is_empty());
+    }
+
+    #[test]
+    fn owned_document_rejects_multi_element_fragment_atomically() {
+        let mut fragment = Node::document_fragment();
+        fragment
+            .append_child(Node::element("html", vec![]))
+            .expect("first element added to fragment");
+        fragment
+            .append_child(Node::element("second", vec![]))
+            .expect("second element added to fragment");
+
+        let mut document = Node::document();
+        assert_eq!(
+            document.append_child(fragment),
+            Err(DomError::InvalidDocumentStructure)
+        );
+        assert!(document.children().is_empty());
+    }
+
+    #[test]
+    fn owned_document_replacement_splices_valid_fragment_without_losing_doctype() {
+        let mut document = Node::document();
+        document
+            .append_child(Node::document_type("html", None, None))
+            .expect("doctype added");
+        document
+            .append_child(Node::element("old", vec![]))
+            .expect("old document element added");
+        let mut fragment = Node::document_fragment();
+        fragment
+            .append_child(Node::comment("before-root"))
+            .expect("fragment comment added");
+        fragment
+            .append_child(Node::element("html", vec![]))
+            .expect("new document element added");
+        fragment
+            .append_child(Node::comment("after-root"))
+            .expect("final fragment comment added");
+
+        let replaced = document
+            .replace_child(1, fragment)
+            .expect("fragment replaces the document element");
+        assert!(matches!(replaced.kind(), NodeKind::Element { local_name, .. } if local_name == "old"));
+        assert_eq!(document.children().len(), 4);
+        assert!(matches!(document.children()[0].kind(), NodeKind::DocumentType { .. }));
+        assert!(matches!(document.children()[1].kind(), NodeKind::Comment { data } if data == "before-root"));
+        assert!(matches!(document.children()[2].kind(), NodeKind::Element { local_name, .. } if local_name == "html"));
+        assert!(matches!(document.children()[3].kind(), NodeKind::Comment { data } if data == "after-root"));
+    }
+
+    #[test]
     fn owned_replace_child_splices_fragment_children_at_the_replaced_position() {
         let mut parent = Node::element("div", vec![]);
         parent
