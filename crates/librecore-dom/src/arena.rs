@@ -1,0 +1,487 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Arena-backed DOM storage with stable, generational node identifiers.
+
+use super::{Attribute, DomError, NodeKind};
+
+/// A stable handle to a node in a DomTree.
+///
+/// Identifiers are opaque and must be used with the tree that created them. Destroying a node
+/// invalidates its identifier; later reuse of the same slot receives a different generation.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct NodeId {
+    slot: u32,
+    generation: u32,
+}
+
+#[derive(Debug)]
+struct ArenaNode {
+    kind: NodeKind,
+    parent: Option<NodeId>,
+    children: Vec<NodeId>,
+}
+
+#[derive(Debug)]
+struct NodeSlot {
+    generation: u32,
+    node: Option<ArenaNode>,
+}
+
+/// An arena-backed document tree with stable node identifiers and parent relationships.
+///
+/// This is the new DOM storage foundation. The older owned Node remains available
+/// while the HTML parser is migrated in a separate step.
+#[derive(Debug)]
+pub struct DomTree {
+    slots: Vec<NodeSlot>,
+    free_slots: Vec<u32>,
+    document: NodeId,
+}
+
+impl DomTree {
+    /// Creates a tree containing one document root.
+    #[must_use]
+    pub fn new() -> Self {
+        let document = NodeId {
+            slot: 0,
+            generation: 1,
+        };
+        Self {
+            slots: vec![NodeSlot {
+                generation: 1,
+                node: Some(ArenaNode {
+                    kind: NodeKind::Document,
+                    parent: None,
+                    children: Vec::new(),
+                }),
+            }],
+            free_slots: Vec::new(),
+            document,
+        }
+    }
+
+    /// Returns the identifier of this tree's document root.
+    #[must_use]
+    pub const fn document_node(&self) -> NodeId {
+        self.document
+    }
+
+    /// Creates a detached element node.
+    pub fn create_element(
+        &mut self,
+        local_name: impl Into<String>,
+        attributes: Vec<Attribute>,
+    ) -> Result<NodeId, DomError> {
+        self.allocate(NodeKind::Element {
+            local_name: local_name.into(),
+            attributes,
+        })
+    }
+
+    /// Creates a detached text node.
+    pub fn create_text(&mut self, data: impl Into<String>) -> Result<NodeId, DomError> {
+        self.allocate(NodeKind::Text { data: data.into() })
+    }
+
+    /// Creates a detached comment node.
+    pub fn create_comment(&mut self, data: impl Into<String>) -> Result<NodeId, DomError> {
+        self.allocate(NodeKind::Comment { data: data.into() })
+    }
+
+    /// Returns a node's kind.
+    pub fn node_kind(&self, id: NodeId) -> Result<&NodeKind, DomError> {
+        Ok(&self.node(id)?.kind)
+    }
+
+    /// Returns a node's parent, or None when it is detached or is the document root.
+    pub fn parent(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        Ok(self.node(id)?.parent)
+    }
+
+    /// Returns a node's children in tree order.
+    pub fn children(&self, id: NodeId) -> Result<&[NodeId], DomError> {
+        Ok(&self.node(id)?.children)
+    }
+
+    /// Appends a child, moving it from its previous parent when necessary.
+    pub fn append_child(&mut self, parent: NodeId, child: NodeId) -> Result<(), DomError> {
+        let index = self.children(parent)?.len();
+        self.insert_child(parent, index, child)
+    }
+
+    /// Inserts a child before the supplied child index.
+    ///
+    /// The index is measured before the move. A child already in this tree is detached from its
+    /// old parent first. Inserting an ancestor beneath its descendant is rejected.
+    pub fn insert_child(
+        &mut self,
+        parent: NodeId,
+        index: usize,
+        child: NodeId,
+    ) -> Result<(), DomError> {
+        match &self.node(parent)?.kind {
+            NodeKind::Document | NodeKind::Element { .. } => {}
+            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+                return Err(DomError::ChildrenNotAllowed);
+            }
+        }
+
+        if matches!(&self.node(child)?.kind, NodeKind::Document) {
+            return Err(DomError::HierarchyRequest);
+        }
+
+        let mut ancestor = Some(parent);
+        while let Some(candidate) = ancestor {
+            if candidate == child {
+                return Err(DomError::HierarchyRequest);
+            }
+            ancestor = self.parent(candidate)?;
+        }
+
+        let parent_length = self.children(parent)?.len();
+        if index > parent_length {
+            return Err(DomError::IndexOutOfBounds);
+        }
+
+        let old_parent = self.parent(child)?;
+        let mut insertion_index = index;
+        if let Some(old_parent_id) = old_parent {
+            let old_children = self.children(old_parent_id)?;
+            let old_index = old_children
+                .iter()
+                .position(|candidate| *candidate == child)
+                .ok_or(DomError::NotAChild)?;
+            if old_parent_id == parent {
+                if old_index == index {
+                    return Ok(());
+                }
+                if old_index < index {
+                    insertion_index -= 1;
+                }
+            }
+        }
+
+        if let Some(old_parent_id) = old_parent {
+            let old_parent_node = self.node_mut(old_parent_id)?;
+            let old_index = old_parent_node
+                .children
+                .iter()
+                .position(|candidate| *candidate == child)
+                .ok_or(DomError::NotAChild)?;
+            old_parent_node.children.remove(old_index);
+        }
+
+        self.node_mut(parent)?
+            .children
+            .insert(insertion_index, child);
+        self.node_mut(child)?.parent = Some(parent);
+        Ok(())
+    }
+
+    /// Detaches a child and returns its identifier.
+    pub fn remove_child(&mut self, parent: NodeId, child: NodeId) -> Result<NodeId, DomError> {
+        match &self.node(parent)?.kind {
+            NodeKind::Document | NodeKind::Element { .. } => {}
+            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+                return Err(DomError::ChildrenNotAllowed);
+            }
+        }
+
+        self.node(child)?;
+        let parent_node = self.node_mut(parent)?;
+        let index = parent_node
+            .children
+            .iter()
+            .position(|candidate| *candidate == child)
+            .ok_or(DomError::NotAChild)?;
+        parent_node.children.remove(index);
+        self.node_mut(child)?.parent = None;
+        Ok(child)
+    }
+
+    /// Destroys a detached subtree or removes and destroys an attached subtree.
+    ///
+    /// Every identifier in the subtree becomes invalid. Reused slots receive a new generation,
+    /// preventing stale identifiers from referring to newly allocated nodes.
+    pub fn destroy_subtree(&mut self, root: NodeId) -> Result<(), DomError> {
+        if matches!(&self.node(root)?.kind, NodeKind::Document) {
+            return Err(DomError::DocumentRootCannotBeRemoved);
+        }
+
+        if let Some(parent) = self.parent(root)? {
+            self.remove_child(parent, root)?;
+        }
+
+        let mut pending = vec![root];
+        let mut subtree = Vec::new();
+        while let Some(id) = pending.pop() {
+            let node = self.node(id)?;
+            subtree.push(id);
+            pending.extend(node.children.iter().copied());
+        }
+
+        for id in subtree.into_iter().rev() {
+            let slot = self
+                .slots
+                .get_mut(id.slot as usize)
+                .ok_or(DomError::InvalidNodeId)?;
+            if slot.generation != id.generation || slot.node.is_none() {
+                return Err(DomError::InvalidNodeId);
+            }
+            slot.node = None;
+            if let Some(next_generation) = slot.generation.checked_add(1) {
+                slot.generation = next_generation;
+                self.free_slots.push(id.slot);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Returns the text content for a node using the supported DOM node kinds.
+    ///
+    /// Element nodes concatenate descendant text and exclude descendant comments. Text and
+    /// Comment nodes return their own data. The Document node returns None.
+    pub fn text_content(&self, id: NodeId) -> Result<Option<String>, DomError> {
+        match &self.node(id)?.kind {
+            NodeKind::Document => Ok(None),
+            NodeKind::Text { data } | NodeKind::Comment { data } => Ok(Some(data.clone())),
+            NodeKind::Element { .. } => {
+                let mut content = String::new();
+                let mut pending = self.children(id)?.iter().rev().copied().collect::<Vec<_>>();
+                while let Some(descendant) = pending.pop() {
+                    let node = self.node(descendant)?;
+                    match &node.kind {
+                        NodeKind::Text { data } => content.push_str(data),
+                        NodeKind::Comment { .. } => {}
+                        NodeKind::Element { .. } | NodeKind::Document => {
+                            pending.extend(node.children.iter().rev().copied());
+                        }
+                    }
+                }
+                Ok(Some(content))
+            }
+        }
+    }
+
+    fn allocate(&mut self, kind: NodeKind) -> Result<NodeId, DomError> {
+        if let Some(slot_index) = self.free_slots.pop() {
+            let slot = &mut self.slots[slot_index as usize];
+            let id = NodeId {
+                slot: slot_index,
+                generation: slot.generation,
+            };
+            slot.node = Some(ArenaNode {
+                kind,
+                parent: None,
+                children: Vec::new(),
+            });
+            return Ok(id);
+        }
+
+        let slot_index =
+            u32::try_from(self.slots.len()).map_err(|_| DomError::NodeIdSpaceExhausted)?;
+        let id = NodeId {
+            slot: slot_index,
+            generation: 1,
+        };
+        self.slots.push(NodeSlot {
+            generation: 1,
+            node: Some(ArenaNode {
+                kind,
+                parent: None,
+                children: Vec::new(),
+            }),
+        });
+        Ok(id)
+    }
+
+    fn node(&self, id: NodeId) -> Result<&ArenaNode, DomError> {
+        self.slots
+            .get(id.slot as usize)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.node.as_ref())
+            .ok_or(DomError::InvalidNodeId)
+    }
+
+    fn node_mut(&mut self, id: NodeId) -> Result<&mut ArenaNode, DomError> {
+        self.slots
+            .get_mut(id.slot as usize)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.node.as_mut())
+            .ok_or(DomError::InvalidNodeId)
+    }
+}
+
+impl Default for DomTree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DomTree;
+    use crate::{Attribute, DomError, NodeKind};
+
+    #[test]
+    fn arena_nodes_have_stable_ids_and_parent_relationships() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let left = tree
+            .create_element("left", vec![])
+            .expect("left element is allocated");
+        let right = tree
+            .create_element("right", vec![])
+            .expect("right element is allocated");
+        let child = tree.create_text("child").expect("text is allocated");
+
+        tree.append_child(document, left).expect("left is attached");
+        tree.append_child(document, right).expect("right is attached");
+        tree.append_child(left, child).expect("child is attached");
+
+        assert_eq!(tree.parent(child), Ok(Some(left)));
+        assert_eq!(tree.children(left), Ok(&[child][..]));
+
+        tree.append_child(right, child)
+            .expect("child moves to the new parent");
+
+        assert_eq!(tree.parent(child), Ok(Some(right)));
+        assert!(tree.children(left).expect("left is valid").is_empty());
+        assert_eq!(tree.children(right), Ok(&[child][..]));
+        assert!(matches!(
+            tree.node_kind(child).expect("child identifier remains valid"),
+            NodeKind::Text { data } if data == "child"
+        ));
+    }
+
+    #[test]
+    fn arena_rejects_cycles_and_non_container_parents_without_mutation() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let child = tree
+            .create_element("child", vec![])
+            .expect("child is allocated");
+        let text = tree.create_text("text").expect("text is allocated");
+
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        tree.append_child(parent, child).expect("child is attached");
+
+        assert_eq!(
+            tree.append_child(child, parent),
+            Err(DomError::HierarchyRequest)
+        );
+        assert_eq!(
+            tree.append_child(text, child),
+            Err(DomError::ChildrenNotAllowed)
+        );
+        assert_eq!(tree.parent(parent), Ok(Some(tree.document_node())));
+        assert_eq!(tree.parent(child), Ok(Some(parent)));
+        assert!(tree.children(text).expect("text is valid").is_empty());
+    }
+
+    #[test]
+    fn arena_insert_child_moves_existing_siblings_to_the_requested_position() {
+        let mut tree = DomTree::new();
+        let parent = tree
+            .create_element("parent", vec![])
+            .expect("parent is allocated");
+        let first = tree.create_text("first").expect("first is allocated");
+        let second = tree.create_text("second").expect("second is allocated");
+        let third = tree.create_text("third").expect("third is allocated");
+
+        tree.append_child(tree.document_node(), parent)
+            .expect("parent is attached");
+        tree.append_child(parent, first).expect("first is attached");
+        tree.append_child(parent, second).expect("second is attached");
+        tree.append_child(parent, third).expect("third is attached");
+        tree.insert_child(parent, 0, third)
+            .expect("third moves to the first position");
+
+        assert_eq!(tree.children(parent), Ok(&[third, first, second][..]));
+    }
+
+    #[test]
+    fn destroying_a_subtree_invalidates_old_ids_and_reuse_changes_generation() {
+        let mut tree = DomTree::new();
+        let root = tree
+            .create_element("root", vec![])
+            .expect("root is allocated");
+        let child = tree
+            .create_element("child", vec![Attribute::new("id", "child")])
+            .expect("child is allocated");
+        let text = tree.create_text("data").expect("text is allocated");
+
+        tree.append_child(tree.document_node(), root)
+            .expect("root is attached");
+        tree.append_child(root, child).expect("child is attached");
+        tree.append_child(child, text).expect("text is attached");
+
+        tree.destroy_subtree(root)
+            .expect("the complete subtree is destroyed");
+
+        assert_eq!(tree.node_kind(root), Err(DomError::InvalidNodeId));
+        assert_eq!(tree.node_kind(child), Err(DomError::InvalidNodeId));
+        assert_eq!(tree.node_kind(text), Err(DomError::InvalidNodeId));
+
+        let replacement = tree
+            .create_element("replacement", vec![])
+            .expect("a released slot can be reused");
+        assert_ne!(replacement, root);
+        assert!(matches!(
+            tree.node_kind(replacement),
+            Ok(NodeKind::Element { local_name, .. }) if local_name == "replacement"
+        ));
+    }
+
+    #[test]
+    fn document_root_cannot_be_destroyed_or_used_as_a_child() {
+        let mut tree = DomTree::new();
+        let document = tree.document_node();
+        let element = tree
+            .create_element("div", vec![])
+            .expect("element is allocated");
+
+        assert_eq!(
+            tree.destroy_subtree(document),
+            Err(DomError::DocumentRootCannotBeRemoved)
+        );
+        assert_eq!(
+            tree.append_child(element, document),
+            Err(DomError::HierarchyRequest)
+        );
+        assert_eq!(tree.node_kind(document), Ok(&NodeKind::Document));
+    }
+
+    #[test]
+    fn arena_text_content_matches_supported_node_kinds() {
+        let mut tree = DomTree::new();
+        let root = tree
+            .create_element("div", vec![])
+            .expect("root is allocated");
+        let text = tree.create_text("one").expect("text is allocated");
+        let comment = tree
+            .create_comment("ignored")
+            .expect("comment is allocated");
+        let nested = tree
+            .create_element("span", vec![])
+            .expect("nested element is allocated");
+        let tail = tree.create_text("two").expect("tail is allocated");
+
+        tree.append_child(tree.document_node(), root)
+            .expect("root is attached");
+        tree.append_child(root, text).expect("text is attached");
+        tree.append_child(root, comment)
+            .expect("comment is attached");
+        tree.append_child(root, nested)
+            .expect("nested element is attached");
+        tree.append_child(nested, tail)
+            .expect("tail is attached");
+
+        assert_eq!(tree.text_content(root), Ok(Some("onetwo".to_owned())));
+        assert_eq!(tree.text_content(comment), Ok(Some("ignored".to_owned())));
+        assert_eq!(tree.text_content(tree.document_node()), Ok(None));
+    }
+}

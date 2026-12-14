@@ -7,6 +7,9 @@
 use std::error::Error;
 use std::fmt;
 
+mod arena;
+pub use arena::{DomTree, NodeId};
+
 /// An attribute stored on an element node.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Attribute {
@@ -60,6 +63,16 @@ pub enum DomError {
     IndexOutOfBounds,
     /// The operation requires an element node.
     NotAnElement,
+    /// A node identifier is stale or does not exist in this tree.
+    InvalidNodeId,
+    /// The requested parent-child relationship would create an invalid tree.
+    HierarchyRequest,
+    /// The specified node is not a child of the given parent.
+    NotAChild,
+    /// The document root cannot be removed from its tree.
+    DocumentRootCannotBeRemoved,
+    /// The tree has exhausted its 32-bit node slot identifier space.
+    NodeIdSpaceExhausted,
 }
 
 impl fmt::Display for DomError {
@@ -70,6 +83,15 @@ impl fmt::Display for DomError {
             }
             Self::IndexOutOfBounds => formatter.write_str("child index is out of bounds"),
             Self::NotAnElement => formatter.write_str("this operation requires an element node"),
+            Self::InvalidNodeId => formatter.write_str("the node identifier is stale or invalid"),
+            Self::HierarchyRequest => formatter.write_str("the requested node hierarchy is invalid"),
+            Self::NotAChild => formatter.write_str("the specified node is not a child of this parent"),
+            Self::DocumentRootCannotBeRemoved => {
+                formatter.write_str("the document root cannot be removed")
+            }
+            Self::NodeIdSpaceExhausted => {
+                formatter.write_str("the DOM node identifier space is exhausted")
+            }
         }
     }
 }
