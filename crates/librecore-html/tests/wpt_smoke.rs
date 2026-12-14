@@ -122,7 +122,9 @@ fn wpt_fixture_line_break_input_emits_void_element_tokens() {
         parse_to_dom_tree("Line1<br>Line2<br>Line3<br>Line4").expect("WPT fixture input parses");
     tree.validate_invariants()
         .expect("parser output maintains DOM invariants");
-    let html = tree.children(tree.document_node()).expect("Document is valid")[0];
+    let html = tree
+        .children(tree.document_node())
+        .expect("Document is valid")[0];
     let body = tree.children(html).expect("html element is valid")[1];
     let children = tree.children(body).expect("body element is valid");
     let expected = [
