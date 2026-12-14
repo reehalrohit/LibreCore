@@ -404,7 +404,7 @@ fn serialize_wpt_node(tree: &DomTree, id: NodeId, depth: usize, output: &mut Str
 fn pinned_wpt_tree_construction_subset_matches_expected_document_trees() {
     let fixtures = include_str!("fixtures/tree-construction-subset.dat");
     let cases = read_wpt_tree_cases(fixtures);
-    assert_eq!(cases.len(), 4, "all selected upstream cases are discovered");
+    assert_eq!(cases.len(), 19, "all selected upstream cases are discovered");
 
     for (input, expected) in cases {
         let tree = parse_to_dom_tree(&input)
