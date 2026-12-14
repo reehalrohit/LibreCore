@@ -188,9 +188,9 @@ fn close_arena_element(
     document: NodeId,
     open_elements: &mut Vec<NodeId>,
 ) -> Result<(), DomError> {
-    let matching_position = open_elements.iter().rposition(|node| {
-        matches!(tree.local_name(*node), Ok(local_name) if local_name == name)
-    });
+    let matching_position = open_elements
+        .iter()
+        .rposition(|node| matches!(tree.local_name(*node), Ok(local_name) if local_name == name));
 
     let Some(matching_position) = matching_position else {
         // An end tag without a matching open element is ignored in this limited tree builder.
@@ -199,7 +199,10 @@ fn close_arena_element(
 
     while open_elements.len() > matching_position + 1 {
         let child = open_elements.pop().ok_or(DomError::HierarchyRequest)?;
-        let parent = open_elements.last().copied().ok_or(DomError::HierarchyRequest)?;
+        let parent = open_elements
+            .last()
+            .copied()
+            .ok_or(DomError::HierarchyRequest)?;
         tree.append_child(parent, child)?;
     }
 
@@ -378,10 +381,7 @@ mod tests {
 
         assert_eq!(tree.local_name(root), Ok("div"));
         assert_eq!(tree.get_attribute(root, "id"), Ok(Some("root")));
-        assert_eq!(
-            tree.text_content(root),
-            Ok(Some("Hello world!".to_owned()))
-        );
+        assert_eq!(tree.text_content(root), Ok(Some("Hello world!".to_owned())));
 
         let children = tree.children(root).expect("root is valid");
         assert_eq!(children.len(), 3);
@@ -392,10 +392,7 @@ mod tests {
             })
         );
         assert_eq!(tree.local_name(children[1]), Ok("span"));
-        assert_eq!(
-            tree.text_content(children[1]),
-            Ok(Some("world".to_owned()))
-        );
+        assert_eq!(tree.text_content(children[1]), Ok(Some("world".to_owned())));
         assert_eq!(
             tree.node_kind(children[2]),
             Ok(&NodeKind::Text {
