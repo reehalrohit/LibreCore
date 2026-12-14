@@ -265,7 +265,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
 
 fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
     let raw_value = match characters.get(*cursor).copied() {
-        Some(quote @ ('\\'' | '"')) => {
+        Some(quote @ ('\'' | '"')) => {
             *cursor += 1;
             let start = *cursor;
             while *cursor < characters.len() && characters[*cursor] != quote {
@@ -370,7 +370,7 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
 
     let digits: String = characters[digits_start..cursor].iter().collect();
     let code_point = u32::from_str_radix(&digits, radix).ok()?;
-    let decoded = char::from_u32(code_point).unwrap_or('\\u{fffd}');
+    let decoded = char::from_u32(code_point).unwrap_or('\u{fffd}');
     Some((decoded, cursor + 1))
 }
 
