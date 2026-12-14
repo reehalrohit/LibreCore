@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn ignores_self_closing_syntax_on_non_void_html_elements() {
-        let document = parse("<div/><span>inside</span><p>after</p>");
+        let document = parse("<div/><span>inside</span></div><p>after</p>");
 
         assert_eq!(document.children().len(), 2);
         let div = &document.children()[0];
