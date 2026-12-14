@@ -783,6 +783,62 @@ mod tests {
     }
 
     #[test]
+    fn script_data_escaped_and_double_escaped_end_tags_follow_distinct_paths() {
+        assert_eq!(
+            tokenize("<script><!--<script>one</script>two</script><p>after</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!--<script>one</script>two".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn script_data_comment_close_returns_to_normal_script_data() {
+        assert_eq!(
+            tokenize("<script><!-- escaped --></script>tail"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!-- escaped -->".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::Text {
+                    data: "tail".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
     fn rcdata_decodes_references_but_only_closes_on_appropriate_end_tag() {
         assert_eq!(
             tokenize("<title>one &amp; </titlex> two</title>tail"),
