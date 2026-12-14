@@ -221,7 +221,7 @@ fn is_appropriate_special_end_tag(characters: &[char], cursor: usize, tag_name: 
     let name_end = cursor + 2 + tag_name.chars().count();
     characters
         .get(name_end)
-    matches!(character as u32, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
+        .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '>' | '/'))
 }
 
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
@@ -490,7 +490,7 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
 
 /// Returns true for the five whitespace characters recognized by HTML tokenization.
 fn is_html_whitespace(character: char) -> bool {
-    matches!(character, '\\t' | '\\n' | '\\u{000c}' | '\\r' | ' ')
+    matches!(character as u32, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
 }
 
 fn is_tag_name_character(character: char) -> bool {
