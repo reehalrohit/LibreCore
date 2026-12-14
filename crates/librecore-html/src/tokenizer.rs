@@ -180,7 +180,7 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
 fn raw_text_character_reference_mode(name: &str) -> Option<bool> {
     match name {
         "title" | "textarea" => Some(true),
-        "script" | "style" => Some(false),
+        "script" | "style" | "plaintext" => Some(false),
         _ => None,
     }
 }
@@ -200,6 +200,7 @@ fn consume_special_text(
     let text_start = *cursor;
 
     while *cursor < characters.len()
+        && tag_name != "plaintext"
         && !is_appropriate_special_end_tag(characters, *cursor, tag_name)
     {
         *cursor += 1;
@@ -1063,6 +1064,24 @@ mod tests {
                         }
                     ],
                     self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn plaintext_element_consumes_the_rest_of_the_document_as_text() {
+        assert_eq!(
+            tokenize("<plaintext><p>not markup &amp; not decoded</p></plaintext>"),
+            vec![
+                Token::StartTag {
+                    name: "plaintext".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<p>not markup &amp; not decoded</p></plaintext>".to_owned()
                 },
                 Token::Eof
             ]
