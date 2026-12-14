@@ -23,6 +23,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Basic element attribute lookup, insertion, update and removal.
+- [x] Read-only element metadata and basic `text_content()` access for supported node kinds.
 - [ ] DOM node identity, parent pointers and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.
 - [ ] Initial Web Platform Tests integration.

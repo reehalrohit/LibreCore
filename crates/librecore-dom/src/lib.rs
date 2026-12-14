@@ -86,6 +86,18 @@ pub struct Node {
     children: Vec<Node>,
 }
 
+fn append_descendant_text(node: &Node, output: &mut String) {
+    for child in &node.children {
+        match &child.kind {
+            NodeKind::Text { data } => output.push_str(data),
+            NodeKind::Element { .. } | NodeKind::Document => {
+                append_descendant_text(child, output);
+            }
+            NodeKind::Comment { .. } => {}
+        }
+    }
+}
+
 impl Node {
     /// Creates an empty document node.
     #[must_use]
@@ -142,6 +154,22 @@ impl Node {
         match &self.kind {
             NodeKind::Element { attributes, .. } => Ok(attributes),
             _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Returns this node's text content.
+    ///
+    /// Element nodes concatenate descendant text nodes in tree order, excluding comments.
+    /// Text and comment nodes return their own data. Document nodes return ```None```.
+    pub fn text_content(&self) -> Option<String> {
+        match &self.kind {
+            NodeKind::Document => None,
+            NodeKind::Text { data } | NodeKind::Comment { data } => Some(data.clone()),
+            NodeKind::Element { .. } => {
+                let mut content = String::new();
+                append_descendant_text(self, &mut content);
+                Some(content)
+            }
         }
     }
 
@@ -349,6 +377,48 @@ mod tests {
         let document = Node::document();
         assert_eq!(document.local_name(), Err(DomError::NotAnElement));
         assert_eq!(document.attributes(), Err(DomError::NotAnElement));
+    }
+
+    #[test]
+    fn element_text_content_concatenates_descendant_text_in_tree_order() {
+        let mut element = Node::element("div", vec![]);
+        element
+            .append_child(Node::text("Hello "))
+            .expect("element accepts text");
+        let mut nested = Node::element("span", vec![]);
+        nested
+            .append_child(Node::text("from"))
+            .expect("element accepts text");
+        nested
+            .append_child(Node::comment("ignored"))
+            .expect("element accepts comments");
+        nested
+            .append_child(Node::text(" LibreCore"))
+            .expect("element accepts text");
+        element
+            .append_child(nested)
+            .expect("element accepts nested elements");
+        element
+            .append_child(Node::comment("also ignored"))
+            .expect("element accepts comments");
+        element
+            .append_child(Node::text("!"))
+            .expect("element accepts text");
+
+        assert_eq!(element.text_content(), Some("Hello from LibreCore!".to_owned()));
+    }
+
+    #[test]
+    fn text_content_handles_text_comment_empty_element_and_document_nodes() {
+        let text = Node::text("plain text");
+        let comment = Node::comment("comment data");
+        let empty_element = Node::element("div", vec![]);
+        let document = Node::document();
+
+        assert_eq!(text.text_content(), Some("plain text".to_owned()));
+        assert_eq!(comment.text_content(), Some("comment data".to_owned()));
+        assert_eq!(empty_element.text_content(), Some(String::new()));
+        assert_eq!(document.text_content(), None);
     }
 
     #[test]
