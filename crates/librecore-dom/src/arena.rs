@@ -178,7 +178,9 @@ impl DomTree {
                     }
                 }
                 NodeKind::Element { .. } => {}
-                NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
+                NodeKind::Text { .. }
+                | NodeKind::Comment { .. }
+                | NodeKind::DocumentType { .. } => {
                     if !node.children.is_empty() {
                         return Err(DomError::InvariantViolation);
                     }
@@ -663,12 +665,18 @@ impl DomTree {
             .copied()
             .filter(|child| *child != candidate && Some(*child) != replaced)
             .collect();
-        let element_position = remaining
-            .iter()
-            .position(|child| matches!(self.node(*child).map(|node| &node.kind), Ok(NodeKind::Element { .. })));
-        let doctype_position = remaining
-            .iter()
-            .position(|child| matches!(self.node(*child).map(|node| &node.kind), Ok(NodeKind::DocumentType { .. })));
+        let element_position = remaining.iter().position(|child| {
+            matches!(
+                self.node(*child).map(|node| &node.kind),
+                Ok(NodeKind::Element { .. })
+            )
+        });
+        let doctype_position = remaining.iter().position(|child| {
+            matches!(
+                self.node(*child).map(|node| &node.kind),
+                Ok(NodeKind::DocumentType { .. })
+            )
+        });
 
         match &self.node(candidate)?.kind {
             NodeKind::Comment { .. } => Ok(()),
@@ -945,9 +953,7 @@ mod tests {
         let doctype = tree
             .create_document_type("html", None, None)
             .expect("doctype allocated");
-        let html = tree
-            .create_element("html", vec![])
-            .expect("html allocated");
+        let html = tree.create_element("html", vec![]).expect("html allocated");
         let duplicate = tree
             .create_document_type("svg", None, None)
             .expect("second doctype allocated");
