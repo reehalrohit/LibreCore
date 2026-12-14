@@ -322,6 +322,43 @@ mod tests {
     }
 
     #[test]
+    fn malformed_html_recovery_keeps_arena_invariants_across_regression_corpus() {
+        let samples = [
+            "</missing><div><span>recovered",
+            "<p>one<div>two</div>three",
+            "<ul><li>one<li><b>two</ul>tail",
+            "<dl><dt>one<dd><i>two<dt>three</dl>",
+            "<div><span><em>deep</div><p>after</p>",
+            "<p><p><p>repeated",
+            "<!--unterminated<div>text",
+            "<!DOCTYPE html><html><body><p>explicit roots</body></html>",
+            "<html lang='en'><html id='ignored'><main>body</main>",
+            "</html></body></head></unknown>",
+        ];
+
+        for input in samples {
+            let tree = parse_to_dom_tree(input)
+                .unwrap_or_else(|error| panic!("parser rejected {input:?}: {error}"));
+            tree.validate_invariants()
+                .unwrap_or_else(|error| panic!("invalid DOM for {input:?}: {error}"));
+
+            let document_children = tree
+                .children(tree.document_node())
+                .expect("Document node remains valid");
+            assert_eq!(
+                document_children.len(),
+                1,
+                "one document element must be retained for {input:?}"
+            );
+            assert_eq!(
+                tree.local_name(document_children[0]),
+                Ok("html"),
+                "document element name for {input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn arena_parser_builds_nested_elements_with_attributes_and_text() {
         let tree = parse_to_dom_tree("<div id='root'>Hello <span>world</span>!</div>")
             .expect("arena parser builds the document");
