@@ -526,6 +526,33 @@ mod tests {
     use super::{parse, parse_to_dom_tree, parse_tokens, parse_tokens_to_dom_tree};
     use crate::tokenizer::{tokenize, Token};
 
+    fn element_name(node: &Node) -> Option<&str> {
+        match node.kind() {
+            NodeKind::Element { local_name, .. } => Some(local_name),
+            _ => None,
+        }
+    }
+
+    fn element_named<'a>(parent: &'a Node, name: &str) -> &'a Node {
+        parent
+            .children()
+            .iter()
+            .find(|node| element_name(node) == Some(name))
+            .unwrap_or_else(|| panic!("expected child element {name:?}"))
+    }
+
+    fn html_element(document: &Node) -> &Node {
+        element_named(document, "html")
+    }
+
+    fn head_element(document: &Node) -> &Node {
+        element_named(html_element(document), "head")
+    }
+
+    fn body_element(document: &Node) -> &Node {
+        element_named(html_element(document), "body")
+    }
+
     #[test]
     fn arena_and_owned_parsers_match_on_their_shared_html_subset() {
         let samples = [
@@ -570,11 +597,9 @@ mod tests {
         ];
 
         let tree = parse_tokens_to_dom_tree(&tokens).expect("text tokens build a DOM tree");
-        let html = tree
-            .children(tree.document_node())
-            .expect("document is valid")[0];
-        let body = tree.children(html).expect("implied html element is valid")[1];
-        let children = tree.children(body).expect("implied body element is valid");
+        let html = tree.children(tree.document_node()).expect("document is valid")[0];
+        let body = tree.children(html).expect("html is valid")[1];
+        let children = tree.children(body).expect("body is valid");
 
         assert_eq!(children.len(), 1);
         assert_eq!(
@@ -609,16 +634,19 @@ mod tests {
             let document_children = tree
                 .children(tree.document_node())
                 .expect("Document node remains valid");
+            let element_children = document_children
+                .iter()
+                .filter(|child| matches!(tree.node_kind(**child), Ok(NodeKind::Element { .. })))
+                .count();
             assert_eq!(
-                document_children.len(),
-                1,
+                element_children, 1,
                 "one document element must be retained for {input:?}"
             );
-            assert_eq!(
-                tree.local_name(document_children[0]),
-                Ok("html"),
-                "document element name for {input:?}"
-            );
+            let html = document_children
+                .iter()
+                .find(|child| matches!(tree.local_name(**child), Ok("html")))
+                .expect("html document element is present");
+            assert_eq!(tree.local_name(*html), Ok("html"));
         }
     }
 
@@ -629,8 +657,8 @@ mod tests {
 
         let document = tree.document_node();
         let html = tree.children(document).expect("document is valid")[0];
-        let body = tree.children(html).expect("html element is valid")[1];
-        let roots = tree.children(body).expect("body element is valid");
+        let body = tree.children(html).expect("html is valid")[1];
+        let roots = tree.children(body).expect("body is valid");
         assert_eq!(roots.len(), 1);
         let root = roots[0];
 
@@ -692,13 +720,6 @@ mod tests {
         }
     }
 
-    fn element_name(node: &Node) -> Option<&str> {
-        match node.kind() {
-            NodeKind::Element { local_name, .. } => Some(local_name),
-            _ => None,
-        }
-    }
-
     #[test]
     fn builds_nested_elements_and_preserves_text_and_attributes() {
         let document = parse(
@@ -706,18 +727,14 @@ mod tests {
         );
 
         assert_eq!(document.children().len(), 1);
-        let html = &document.children()[1];
-        assert_eq!(element_name(html), Some("html"));
-        let body = &html.children()[1];
-
+        let html = html_element(&document);
         let NodeKind::Element { attributes, .. } = html.kind() else {
             panic!("expected html element");
         };
         assert_eq!(attributes[0].name, "lang");
         assert_eq!(attributes[0].value, "en");
 
-        let body = &html.children()[1];
-        assert_eq!(element_name(body), Some("body"));
+        let body = body_element(&document);
         let paragraph = &body.children()[0];
         assert_eq!(element_name(paragraph), Some("p"));
         assert_eq!(paragraph.children().len(), 3);
@@ -737,12 +754,22 @@ mod tests {
     }
 
     #[test]
+    fn explicit_head_content_is_constructed_before_the_body() {
+        let document = parse("<title>page</title><p>content</p>");
+        let head = head_element(&document);
+        let body = body_element(&document);
+
+        assert_eq!(element_name(&head.children()[0]), Some("title"));
+        assert_eq!(head.children()[0].text_content(), Some("page".to_owned()));
+        assert_eq!(element_name(&body.children()[0]), Some("p"));
+        assert_eq!(body.children()[0].text_content(), Some("content".to_owned()));
+    }
+
+    #[test]
     fn closing_an_ancestor_closes_its_open_descendants() {
         let document = parse("<div><span>inside</div><p>after</p>");
 
-        assert_eq!(document.children().len(), 1);
-        let html = &document.children()[0];
-        let body = &html.children()[1];
+        let body = body_element(&document);
         assert_eq!(body.children().len(), 2);
         let div = &body.children()[0];
         assert_eq!(element_name(div), Some("div"));
@@ -760,9 +787,7 @@ mod tests {
     fn void_and_self_closing_elements_do_not_remain_on_the_stack() {
         let document = parse("<p>one<br>two<img src=x /></p>");
 
-        let html = &document.children()[0];
-        let body = &html.children()[1];
-        let paragraph = &body.children()[0];
+        let paragraph = &body_element(&document).children()[0];
         assert_eq!(element_name(paragraph), Some("p"));
         assert_eq!(paragraph.children().len(), 4);
         assert_eq!(element_name(&paragraph.children()[1]), Some("br"));
@@ -780,9 +805,8 @@ mod tests {
     fn ignores_self_closing_syntax_on_non_void_html_elements() {
         let document = parse("<div/><span>inside</span></div><p>after</p>");
 
-        assert_eq!(document.children().len(), 1);
-        let html = &document.children()[0];
-        let div = &html.children()[1].children()[0];
+        let body = body_element(&document);
+        let div = &body.children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(div.children().len(), 1);
         assert_eq!(element_name(&div.children()[0]), Some("span"));
@@ -792,14 +816,14 @@ mod tests {
                 data: "inside".to_owned()
             }
         );
-        assert_eq!(element_name(&html.children()[1]), Some("p"));
+        assert_eq!(element_name(&body.children()[1]), Some("p"));
     }
 
     #[test]
     fn self_closing_flag_does_not_change_void_element_handling() {
         let document = parse("<div><br/><img src='x'/><span>after</span></div>");
 
-        let div = &document.children()[0].children()[1].children()[0];
+        let div = &body_element(&document).children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(div.children().len(), 3);
         assert_eq!(element_name(&div.children()[0]), Some("br"));
@@ -811,34 +835,34 @@ mod tests {
     fn block_start_tags_close_an_open_paragraph() {
         let document = parse("<p>first<div>inside</div><p>second</p>");
 
-        let html = &document.children()[0];
-        assert_eq!(html.children().len(), 3);
-        assert_eq!(element_name(&html.children()[0]), Some("p"));
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 3);
+        assert_eq!(element_name(&body.children()[0]), Some("p"));
         assert_eq!(
-            html.children()[0].children()[0].kind(),
+            body.children()[0].children()[0].kind(),
             &NodeKind::Text {
                 data: "first".to_owned()
             }
         );
-        assert_eq!(element_name(&html.children()[1]), Some("div"));
-        assert_eq!(element_name(&html.children()[2]), Some("p"));
+        assert_eq!(element_name(&body.children()[1]), Some("div"));
+        assert_eq!(element_name(&body.children()[2]), Some("p"));
     }
 
     #[test]
     fn heading_start_tag_closes_an_open_paragraph() {
         let document = parse("<p>intro<h2>heading</h2>");
 
-        let html = &document.children()[0];
-        assert_eq!(html.children().len(), 2);
-        assert_eq!(element_name(&html.children()[0]), Some("p"));
-        assert_eq!(element_name(&html.children()[1]), Some("h2"));
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert_eq!(element_name(&body.children()[0]), Some("p"));
+        assert_eq!(element_name(&body.children()[1]), Some("h2"));
     }
 
     #[test]
     fn a_new_list_item_closes_the_previous_open_list_item() {
         let document = parse("<ul><li>first<li>second</ul>");
 
-        let list = &document.children()[0].children()[0];
+        let list = &body_element(&document).children()[0];
         assert_eq!(element_name(list), Some("ul"));
         assert_eq!(list.children().len(), 2);
         assert_eq!(element_name(&list.children()[0]), Some("li"));
@@ -861,7 +885,7 @@ mod tests {
     fn new_definition_terms_and_descriptions_close_the_previous_item() {
         let document = parse("<dl><dt>term<dd>definition<dt>next</dl>");
 
-        let definition_list = &document.children()[0].children()[0];
+        let definition_list = &body_element(&document).children()[0];
         assert_eq!(element_name(definition_list), Some("dl"));
         assert_eq!(definition_list.children().len(), 3);
         assert_eq!(element_name(&definition_list.children()[0]), Some("dt"));
@@ -872,7 +896,7 @@ mod tests {
     #[test]
     fn definition_item_closure_preserves_nested_descendants() {
         let document = parse("<dl><dt><strong>term<dd>definition</dl>");
-        let definition_list = &document.children()[0].children()[0];
+        let definition_list = &body_element(&document).children()[0];
 
         assert_eq!(definition_list.children().len(), 2);
         assert_eq!(element_name(&definition_list.children()[0]), Some("dt"));
@@ -886,7 +910,7 @@ mod tests {
     #[test]
     fn list_item_closure_does_not_close_an_unrelated_element() {
         let document = parse("<ul><li><strong>first<li>second</ul>");
-        let list = &document.children()[0].children()[0];
+        let list = &body_element(&document).children()[0];
 
         assert_eq!(list.children().len(), 2);
         assert_eq!(
@@ -900,30 +924,25 @@ mod tests {
     fn retains_comments_and_ignores_doctype_in_the_minimal_dom() {
         let document = parse("<!--top--><div><!--nested-->text</div>");
 
-        assert_eq!(document.children().len(), 1);
-        let html = &document.children()[0];
+        assert_eq!(document.children().len(), 2);
+        assert!(matches!(
+            document.children()[0].kind(),
+            NodeKind::Comment { data } if data == "top"
+        ));
+        let html = html_element(&document);
+        let div = &body_element(&document).children()[0];
         assert_eq!(element_name(html), Some("html"));
-        assert_eq!(
-            html.children()[0].kind(),
-            &NodeKind::Comment {
-                data: "top".to_owned()
-            }
-        );
-        let div = &body.children()[0];
         assert_eq!(element_name(div), Some("div"));
-        assert_eq!(
+        assert!(matches!(
             div.children()[0].kind(),
-            &NodeKind::Comment {
-                data: "nested".to_owned()
-            }
-        );
+            NodeKind::Comment { data } if data == "nested"
+        ));
     }
 
     #[test]
     fn keeps_the_first_duplicate_attribute() {
         let document = parse("<input disabled='first' disabled='second'>");
-        let NodeKind::Element { attributes, .. } = document.children()[0].children()[1].children()[0].kind()
-        else {
+        let NodeKind::Element { attributes, .. } = body_element(&document).children()[0].kind() else {
             panic!("expected input element");
         };
 
@@ -935,8 +954,8 @@ mod tests {
     #[test]
     fn ignores_unmatched_end_tags_and_closes_open_elements_at_eof() {
         let document = parse("</missing><div><span>text");
+        let div = &body_element(&document).children()[0];
 
-        let div = &document.children()[0].children()[1].children()[0];
         assert_eq!(element_name(div), Some("div"));
         assert_eq!(element_name(&div.children()[0]), Some("span"));
         assert_eq!(
