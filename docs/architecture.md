@@ -11,9 +11,9 @@ The first platform is Android on ARM64. Platform-neutral engine crates should re
 The workspace currently contains two small crates:
 
 - librecore-dom: owned nodes for documents, elements, text and comments. It is a minimal tree model, not the full DOM standard.
-- librecore-html: a limited tokenizer and an experimental token-to-DOM tree builder. The builder handles basic nesting, text, comments, void elements, duplicate-attribute filtering and a small amount of end-tag recovery. Neither component is a conforming WHATWG HTML implementation.
+- librecore-html: a limited tokenizer and an experimental token-to-DOM tree builder. The builder handles basic nesting, text, comments, void elements, duplicate-attribute filtering and a small amount of end-tag recovery. The tokenizer decodes a small semicolon-terminated subset of named character references (amp, lt, gt, quot, apos and nbsp) and decimal/hexadecimal numeric references. Unknown and unterminated references are retained literally. Neither component is a conforming WHATWG HTML implementation.
 
-The parser currently ignores doctypes in the DOM, treats explicit self-closing syntax as a leaf, does not insert implied html/head/body elements, and does not implement insertion modes, raw-text tokenization, character references, foster parenting, adoption-agency recovery or foreign content. Malformed input handling is intentionally limited and must not be treated as browser-grade error recovery.
+The parser currently ignores doctypes in the DOM, treats explicit self-closing syntax as a leaf, does not insert implied html/head/body elements, and does not implement insertion modes, raw-text tokenization, the full named character-reference table, complete numeric-reference preprocessing, foster parenting, adoption-agency recovery or foreign content. Malformed input handling is intentionally limited and must not be treated as browser-grade error recovery.
 
 These limitations are deliberate. Each feature must become testable before the next subsystem depends on it.
 

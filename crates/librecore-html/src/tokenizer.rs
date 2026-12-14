@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A deliberately limited tokenizer for the first LibreCore HTML milestone.
+//! A deliberately limited tokenizer for the LibreCore HTML foundation.
 
 /// An attribute emitted by the experimental tokenizer.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,7 +39,7 @@ pub enum Token {
     },
     /// A text run.
     Text {
-        /// Text contents. Character references are not decoded yet.
+        /// Text contents after decoding the supported character-reference subset.
         data: String,
     },
     /// End of input.
@@ -49,9 +49,12 @@ pub enum Token {
 /// Tokenizes a limited subset of HTML into a sequence ending with Token::Eof.
 ///
 /// Supported in this first milestone: basic start and end tags, quoted and unquoted attribute
-/// values, valueless attributes, comments, a simple doctype name, and text. Character references,
-/// raw-text states, script data, namespaces, malformed-input recovery rules and full WHATWG HTML
-/// tokenization are not implemented. This function must not be treated as a conforming parser.
+/// values, valueless attributes, comments, a simple doctype name, text, and a small set of
+/// semicolon-terminated character references. Supported named references are amp, lt, gt, quot,
+/// apos and nbsp; decimal and hexadecimal numeric references are also supported. Unknown named
+/// references and references without a semicolon are preserved literally. Raw-text states, script
+/// data, namespaces, full numeric-reference preprocessing, malformed-input recovery rules and full
+/// WHATWG HTML tokenization are not implemented. This function is not a conforming tokenizer.
 #[must_use]
 pub fn tokenize(input: &str) -> Vec<Token> {
     let characters: Vec<char> = input.chars().collect();
@@ -77,8 +80,9 @@ pub fn tokenize(input: &str) -> Vec<Token> {
             if start == cursor {
                 cursor += 1;
             }
+            let raw_text: String = characters[start..cursor].iter().collect();
             tokens.push(Token::Text {
-                data: characters[start..cursor].iter().collect(),
+                data: decode_character_references(&raw_text),
             });
         }
     }
@@ -260,8 +264,8 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
 }
 
 fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
-    match characters.get(*cursor).copied() {
-        Some(quote @ ('\'' | '"')) => {
+    let raw_value = match characters.get(*cursor).copied() {
+        Some(quote @ ('\\'' | '"')) => {
             *cursor += 1;
             let start = *cursor;
             while *cursor < characters.len() && characters[*cursor] != quote {
@@ -283,7 +287,92 @@ fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
             }
             characters[start..*cursor].iter().collect()
         }
+    };
+
+    decode_character_references(&raw_value)
+}
+
+fn decode_character_references(input: &str) -> String {
+    let characters: Vec<char> = input.chars().collect();
+    let mut output = String::with_capacity(input.len());
+    let mut cursor = 0;
+
+    while cursor < characters.len() {
+        if characters[cursor] != '&' {
+            output.push(characters[cursor]);
+            cursor += 1;
+            continue;
+        }
+
+        if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor) {
+            output.push(decoded);
+            cursor = next_cursor;
+        } else {
+            output.push('&');
+            cursor += 1;
+        }
     }
+
+    output
+}
+
+fn decode_reference_at(characters: &[char], ampersand: usize) -> Option<(char, usize)> {
+    let next = ampersand + 1;
+    if characters.get(next) == Some(&'#') {
+        return decode_numeric_reference(characters, ampersand);
+    }
+
+    const NAMED_REFERENCES: [(&str, char); 6] = [
+        ("amp;", '&'),
+        ("lt;", '<'),
+        ("gt;", '>'),
+        ("quot;", '"'),
+        ("apos;", '\\''),
+        ("nbsp;", '\\u{00a0}'),
+    ];
+
+    for (name, value) in NAMED_REFERENCES {
+        let end = next + name.chars().count();
+        let candidate: String = characters
+            .get(next..end)?
+            .iter()
+            .collect();
+        if candidate == name {
+            return Some((value, end));
+        }
+    }
+
+    None
+}
+
+fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(char, usize)> {
+    let mut cursor = ampersand + 2;
+    let radix = if matches!(characters.get(cursor), Some('x' | 'X')) {
+        cursor += 1;
+        16
+    } else {
+        10
+    };
+    let digits_start = cursor;
+
+    while characters.get(cursor).is_some_and(|character| {
+        if radix == 16 {
+            character.is_ascii_hexdigit()
+        } else {
+            character.is_ascii_digit()
+        }
+    }) {
+        cursor += 1;
+    }
+
+    if cursor == digits_start || characters.get(cursor) != Some(&';') {
+        return None;
+    }
+
+    let digits: String = characters[digits_start..cursor].iter().collect();
+    let code_point = u32::from_str_radix(&digits, radix).ok()?;
+    let decoded = char::from_u32(code_point).unwrap_or('\\u{fffd}');
+    Some((decoded, cursor + 1))
 }
 
 fn is_tag_name_character(character: char) -> bool {
@@ -403,6 +492,82 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_named_references_in_text() {
+        assert_eq!(
+            tokenize("A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos; &nbsp;"),
+            vec![
+                Token::Text {
+                    data: "A & B <C> \"D\" 'E' \\u{00a0}".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_decimal_and_hexadecimal_numeric_references() {
+        assert_eq!(
+            tokenize("&#65; &#x42; &#X1F600;"),
+            vec![
+                Token::Text {
+                    data: "A B 😀".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn replaces_invalid_numeric_code_points() {
+        assert_eq!(
+            tokenize("&#0; &#xD800; &#x110000;"),
+            vec![
+                Token::Text {
+                    data: "\\u{fffd} \\u{fffd} \\u{fffd}".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn leaves_unknown_or_unterminated_references_unchanged() {
+        assert_eq!(
+            tokenize("&unknown; &#12 &amp"),
+            vec![
+                Token::Text {
+                    data: "&unknown; &#12 &amp".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_character_references_in_attribute_values() {
+        assert_eq!(
+            tokenize("<a title='Tom &amp; Jerry' data-value=&#x31;>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![
+                        Attribute {
+                            name: "title".to_owned(),
+                            value: Some("Tom & Jerry".to_owned())
+                        },
+                        Attribute {
+                            name: "data-value".to_owned(),
+                            value: Some("1".to_owned())
+                        }
+                    ],
+                    self_closing: false
                 },
                 Token::Eof
             ]

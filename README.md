@@ -22,7 +22,7 @@ Our goal is to build browser technology from the ground up, beginning with a sma
 
 **Early foundation / experimental — not a usable web browser.**
 
-The repository contains a Rust workspace, a minimal DOM tree model, a limited HTML tokenizer, and an experimental token-to-DOM tree builder with unit tests and continuous-integration checks. The tree builder handles basic nesting and a small set of recovery behaviors, but it is not a WHATWG-conforming HTML parser.
+The repository contains a Rust workspace, a minimal DOM tree model, a limited HTML tokenizer, and an experimental token-to-DOM tree builder with unit tests and continuous-integration checks. The tokenizer decodes a small, documented subset of named and numeric character references in text and attribute values. Neither the tokenizer nor the tree builder is a WHATWG-conforming HTML implementation.
 
 It does not yet implement standards-compliant HTML parsing, CSS, layout, painting, JavaScript execution, web networking, browser security isolation or an Android application. It cannot currently browse ordinary websites. Feature claims will be updated only after implementation and tests exist.
 
