@@ -1109,7 +1109,10 @@ mod tests {
             .expect("valid fragment contents satisfy Document constraints");
 
         assert_eq!(tree.children(document), Ok(&[before, html, after][..]));
-        assert!(tree.children(fragment).expect("fragment remains live").is_empty());
+        assert!(tree
+            .children(fragment)
+            .expect("fragment remains live")
+            .is_empty());
         assert_eq!(tree.validate_invariants(), Ok(()));
     }
 
@@ -1144,7 +1147,9 @@ mod tests {
     #[test]
     fn arena_replace_child_splices_fragment_children_at_the_replaced_position() {
         let mut tree = DomTree::new();
-        let parent = tree.create_element("div", vec![]).expect("parent allocated");
+        let parent = tree
+            .create_element("div", vec![])
+            .expect("parent allocated");
         tree.append_child(tree.document_node(), parent)
             .expect("parent attached");
         let before = tree.create_text("before").expect("text allocated");
