@@ -335,7 +335,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
         let attribute_start = *cursor;
         while *cursor < characters.len()
             && !characters[*cursor].is_ascii_whitespace()
-            && !matches!(characters[*cursor], '=' | '>' | '/')
+            && !matches!(characters[*cursor], '=' | '>')
         {
             *cursor += 1;
         }
@@ -602,6 +602,30 @@ mod tests {
                         Attribute {
                             name: "disabled".to_owned(),
                             value: None
+                        }
+                    ],
+                    self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_solidus_inside_attribute_names() {
+        assert_eq!(
+            tokenize("<a data/name='value' another/part=ok>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![
+                        Attribute {
+                            name: "data/name".to_owned(),
+                            value: Some("value".to_owned())
+                        },
+                        Attribute {
+                            name: "another/part".to_owned(),
+                            value: Some("ok".to_owned())
                         }
                     ],
                     self_closing: false
