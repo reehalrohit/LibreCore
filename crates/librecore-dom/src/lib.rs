@@ -84,8 +84,12 @@ impl fmt::Display for DomError {
             Self::IndexOutOfBounds => formatter.write_str("child index is out of bounds"),
             Self::NotAnElement => formatter.write_str("this operation requires an element node"),
             Self::InvalidNodeId => formatter.write_str("the node identifier is stale or invalid"),
-            Self::HierarchyRequest => formatter.write_str("the requested node hierarchy is invalid"),
-            Self::NotAChild => formatter.write_str("the specified node is not a child of this parent"),
+            Self::HierarchyRequest => {
+                formatter.write_str("the requested node hierarchy is invalid")
+            }
+            Self::NotAChild => {
+                formatter.write_str("the specified node is not a child of this parent")
+            }
             Self::DocumentRootCannotBeRemoved => {
                 formatter.write_str("the document root cannot be removed")
             }

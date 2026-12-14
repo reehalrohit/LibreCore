@@ -24,7 +24,9 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Basic element attribute lookup, insertion, update and removal.
 - [x] Read-only element metadata and basic `text_content()` access for supported node kinds.
-- [ ] DOM node identity, parent pointers and a standards-oriented mutation model.
+- [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
+- [ ] Migrate the HTML tree builder from the legacy owned-node model to `DomTree`.
+- [ ] Complete DOM hierarchy constraints and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.
 - [ ] Initial Web Platform Tests integration.
 

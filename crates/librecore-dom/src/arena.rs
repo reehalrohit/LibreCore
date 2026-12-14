@@ -3,12 +3,25 @@
 
 use super::{Attribute, DomError, NodeKind};
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TREE_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_tree_id() -> u64 {
+    NEXT_TREE_ID
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current.checked_add(1)
+        })
+        .expect("DOM tree identifier space exhausted")
+}
+
 /// A stable handle to a node in a DomTree.
 ///
 /// Identifiers are opaque and must be used with the tree that created them. Destroying a node
 /// invalidates its identifier; later reuse of the same slot receives a different generation.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NodeId {
+    tree_id: u64,
     slot: u32,
     generation: u32,
 }
@@ -32,6 +45,7 @@ struct NodeSlot {
 /// while the HTML parser is migrated in a separate step.
 #[derive(Debug)]
 pub struct DomTree {
+    tree_id: u64,
     slots: Vec<NodeSlot>,
     free_slots: Vec<u32>,
     document: NodeId,
@@ -41,11 +55,14 @@ impl DomTree {
     /// Creates a tree containing one document root.
     #[must_use]
     pub fn new() -> Self {
+        let tree_id = next_tree_id();
         let document = NodeId {
+            tree_id,
             slot: 0,
             generation: 1,
         };
         Self {
+            tree_id,
             slots: vec![NodeSlot {
                 generation: 1,
                 node: Some(ArenaNode {
@@ -267,6 +284,7 @@ impl DomTree {
         if let Some(slot_index) = self.free_slots.pop() {
             let slot = &mut self.slots[slot_index as usize];
             let id = NodeId {
+                tree_id: self.tree_id,
                 slot: slot_index,
                 generation: slot.generation,
             };
@@ -281,6 +299,7 @@ impl DomTree {
         let slot_index =
             u32::try_from(self.slots.len()).map_err(|_| DomError::NodeIdSpaceExhausted)?;
         let id = NodeId {
+            tree_id: self.tree_id,
             slot: slot_index,
             generation: 1,
         };
@@ -296,6 +315,9 @@ impl DomTree {
     }
 
     fn node(&self, id: NodeId) -> Result<&ArenaNode, DomError> {
+        if id.tree_id != self.tree_id {
+            return Err(DomError::InvalidNodeId);
+        }
         self.slots
             .get(id.slot as usize)
             .filter(|slot| slot.generation == id.generation)
@@ -304,6 +326,9 @@ impl DomTree {
     }
 
     fn node_mut(&mut self, id: NodeId) -> Result<&mut ArenaNode, DomError> {
+        if id.tree_id != self.tree_id {
+            return Err(DomError::InvalidNodeId);
+        }
         self.slots
             .get_mut(id.slot as usize)
             .filter(|slot| slot.generation == id.generation)
@@ -336,7 +361,8 @@ mod tests {
         let child = tree.create_text("child").expect("text is allocated");
 
         tree.append_child(document, left).expect("left is attached");
-        tree.append_child(document, right).expect("right is attached");
+        tree.append_child(document, right)
+            .expect("right is attached");
         tree.append_child(left, child).expect("child is attached");
 
         assert_eq!(tree.parent(child), Ok(Some(left)));
@@ -352,6 +378,32 @@ mod tests {
             tree.node_kind(child).expect("child identifier remains valid"),
             NodeKind::Text { data } if data == "child"
         ));
+    }
+
+    #[test]
+    fn node_identifiers_cannot_be_used_with_another_tree() {
+        let mut first_tree = DomTree::new();
+        let mut second_tree = DomTree::new();
+        let first_node = first_tree
+            .create_element("first", vec![])
+            .expect("first node is allocated");
+        let second_node = second_tree
+            .create_element("second", vec![])
+            .expect("second node is allocated");
+
+        assert_ne!(first_node, second_node);
+        assert_eq!(
+            first_tree.node_kind(second_node),
+            Err(DomError::InvalidNodeId)
+        );
+        assert_eq!(
+            second_tree.node_kind(first_node),
+            Err(DomError::InvalidNodeId)
+        );
+        assert_eq!(
+            first_tree.append_child(first_tree.document_node(), second_node),
+            Err(DomError::InvalidNodeId)
+        );
     }
 
     #[test]
@@ -395,7 +447,8 @@ mod tests {
         tree.append_child(tree.document_node(), parent)
             .expect("parent is attached");
         tree.append_child(parent, first).expect("first is attached");
-        tree.append_child(parent, second).expect("second is attached");
+        tree.append_child(parent, second)
+            .expect("second is attached");
         tree.append_child(parent, third).expect("third is attached");
         tree.insert_child(parent, 0, third)
             .expect("third moves to the first position");
@@ -477,8 +530,7 @@ mod tests {
             .expect("comment is attached");
         tree.append_child(root, nested)
             .expect("nested element is attached");
-        tree.append_child(nested, tail)
-            .expect("tail is attached");
+        tree.append_child(nested, tail).expect("tail is attached");
 
         assert_eq!(tree.text_content(root), Ok(Some("onetwo".to_owned())));
         assert_eq!(tree.text_content(comment), Ok(Some("ignored".to_owned())));
