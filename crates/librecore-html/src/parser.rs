@@ -155,7 +155,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     close_arena_element("head", &mut tree, document, &mut open_elements)?;
                     mode = InsertionMode::AfterHead;
                 }
-                Token::EndTag { name } if name == "html" => {
+                Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {
                     close_arena_element("head", &mut tree, document, &mut open_elements)?;
                     mode = InsertionMode::AfterHead;
                     reprocess = true;
@@ -163,6 +163,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::EndTag { name } if is_head_element(name) => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
                 }
+                Token::EndTag { .. } => {}
                 Token::Eof => {
                     close_arena_element("head", &mut tree, document, &mut open_elements)?;
                     mode = InsertionMode::AfterHead;
@@ -612,6 +613,22 @@ mod tests {
 
     fn body_element(document: &Node) -> &Node {
         element_named(html_element(document), "body")
+    }
+
+    #[test]
+    fn unrelated_end_tags_inside_head_do_not_implicitly_close_head() {
+        let document =
+            parse("<script><div></script></div><title><p></title><p><p>");
+        let head = head_element(&document);
+        let script = element_named(head, "script");
+        let title = element_named(head, "title");
+        assert_eq!(script.text_content(), Some("<div>".to_owned()));
+        assert_eq!(title.text_content(), Some("<p>".to_owned()));
+
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert_eq!(element_name(&body.children()[0]), Some("p"));
+        assert_eq!(element_name(&body.children()[1]), Some("p"));
     }
 
     #[test]
