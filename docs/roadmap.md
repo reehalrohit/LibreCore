@@ -18,6 +18,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [ ] HTML tokenizer conformance design and state-machine implementation.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
 - [x] Limited paragraph auto-closure before selected block-level start tags.
+- [x] Limited list-item auto-closure when a new `li` start tag appears.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [ ] DOM node identity, parent pointers and a standards-oriented mutation model.

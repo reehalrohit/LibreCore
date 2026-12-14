@@ -46,6 +46,9 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
                 if closes_paragraph(name) {
                     close_element("p", &mut document, &mut open_elements);
                 }
+                if name == "li" {
+                    close_element("li", &mut document, &mut open_elements);
+                }
 
                 let mut seen_names = HashSet::new();
                 let dom_attributes = attributes
@@ -331,6 +334,36 @@ mod tests {
         assert_eq!(document.children().len(), 2);
         assert_eq!(element_name(&document.children()[0]), Some("p"));
         assert_eq!(element_name(&document.children()[1]), Some("h2"));
+    }
+
+    #[test]
+    fn a_new_list_item_closes_the_previous_open_list_item() {
+        let document = parse("<ul><li>first<li>second</ul>");
+
+        assert_eq!(document.children().len(), 1);
+        let list = &document.children()[0];
+        assert_eq!(element_name(list), Some("ul"));
+        assert_eq!(list.children().len(), 2);
+        assert_eq!(element_name(&list.children()[0]), Some("li"));
+        assert_eq!(element_name(&list.children()[1]), Some("li"));
+        assert_eq!(
+            list.children()[0].children()[0].kind(),
+            &NodeKind::Text { data: "first".to_owned() }
+        );
+        assert_eq!(
+            list.children()[1].children()[0].kind(),
+            &NodeKind::Text { data: "second".to_owned() }
+        );
+    }
+
+    #[test]
+    fn list_item_closure_does_not_close_an_unrelated_element() {
+        let document = parse("<ul><li><strong>first<li>second</ul>");
+        let list = &document.children()[0];
+
+        assert_eq!(list.children().len(), 2);
+        assert_eq!(element_name(&list.children()[0].children()[0]), Some("strong"));
+        assert_eq!(element_name(&list.children()[1]), Some("li"));
     }
 
     #[test]
