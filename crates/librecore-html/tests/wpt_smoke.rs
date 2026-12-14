@@ -388,6 +388,14 @@ fn serialize_wpt_node(tree: &DomTree, id: NodeId, depth: usize, output: &mut Str
         NodeKind::Comment { data } => {
             output.push_str(&format!("{indentation}<!-- {data} -->\n"));
         }
+        NodeKind::DocumentFragment => {
+            for child in tree
+                .children(id)
+                .expect("DocumentFragment children are valid")
+            {
+                serialize_wpt_node(tree, *child, depth, output);
+            }
+        }
         NodeKind::Document => {}
     }
 }
