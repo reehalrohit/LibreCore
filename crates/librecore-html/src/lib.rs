@@ -7,5 +7,5 @@
 mod parser;
 mod tokenizer;
 
-pub use parser::{parse, parse_tokens};
+pub use parser::{parse, parse_tokens, parse_to_dom_tree, parse_tokens_to_dom_tree};
 pub use tokenizer::{tokenize, Attribute, Token};

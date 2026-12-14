@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use librecore_dom::{Attribute as DomAttribute, Node, NodeKind};
+use librecore_dom::{Attribute as DomAttribute, DomError, DomTree, Node, NodeId, NodeKind};
 
 use crate::tokenizer::{tokenize, Token};
 
@@ -92,6 +92,150 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
 
     finish_open_elements(&mut document, &mut open_elements);
     document
+}
+
+/// Parses HTML into the arena-backed DOM tree.
+///
+/// This parallel entry point uses the same limited tokenizer and recovery rules as the legacy
+/// parser. It returns an error if the DOM arena rejects an operation or exhausts its identifiers.
+#[must_use]
+pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
+    let tokens = tokenize(input);
+    parse_tokens_to_dom_tree(&tokens)
+}
+
+/// Builds an arena-backed DOM tree from experimental HTML tokens.
+///
+/// Processing stops at the first EOF token. A missing EOF token is also accepted, and remaining
+/// open elements are attached in stack order when the token slice ends.
+#[must_use]
+pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
+    let mut tree = DomTree::new();
+    let document = tree.document_node();
+    let mut open_elements: Vec<NodeId> = Vec::new();
+
+    for token in tokens {
+        match token {
+            Token::Doctype { .. } => {}
+            Token::Eof => break,
+            Token::StartTag {
+                name,
+                attributes,
+                self_closing: _,
+            } => {
+                if closes_paragraph(name) {
+                    close_arena_element("p", &mut tree, document, &mut open_elements)?;
+                }
+                if name == "li" {
+                    close_arena_element("li", &mut tree, document, &mut open_elements)?;
+                }
+                if matches!(name.as_str(), "dt" | "dd") {
+                    close_arena_definition_item(&mut tree, document, &mut open_elements)?;
+                }
+
+                let mut seen_names = HashSet::new();
+                let dom_attributes = attributes
+                    .iter()
+                    .filter(|attribute| seen_names.insert(attribute.name.clone()))
+                    .map(|attribute| {
+                        DomAttribute::new(
+                            attribute.name.clone(),
+                            attribute.value.clone().unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+
+                let element = tree.create_element(name.clone(), dom_attributes)?;
+                if is_void_element(name) {
+                    append_arena_node(&mut tree, document, &open_elements, element)?;
+                } else {
+                    open_elements.push(element);
+                }
+            }
+            Token::EndTag { name } => {
+                close_arena_element(name, &mut tree, document, &mut open_elements)?;
+            }
+            Token::Comment { data } => {
+                let comment = tree.create_comment(data.clone())?;
+                append_arena_node(&mut tree, document, &open_elements, comment)?;
+            }
+            Token::Text { data } => {
+                if !data.is_empty() {
+                    let text = tree.create_text(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, text)?;
+                }
+            }
+        }
+    }
+
+    finish_arena_open_elements(&mut tree, document, &mut open_elements)?;
+    Ok(tree)
+}
+
+fn append_arena_node(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &[NodeId],
+    node: NodeId,
+) -> Result<(), DomError> {
+    let parent = open_elements.last().copied().unwrap_or(document);
+    tree.append_child(parent, node)
+}
+
+fn close_arena_element(
+    name: &str,
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<(), DomError> {
+    let matching_position = open_elements.iter().rposition(|node| {
+        matches!(tree.local_name(*node), Ok(local_name) if local_name == name)
+    });
+
+    let Some(matching_position) = matching_position else {
+        // An end tag without a matching open element is ignored in this limited tree builder.
+        return Ok(());
+    };
+
+    while open_elements.len() > matching_position + 1 {
+        let child = open_elements.pop().ok_or(DomError::HierarchyRequest)?;
+        let parent = open_elements.last().copied().ok_or(DomError::HierarchyRequest)?;
+        tree.append_child(parent, child)?;
+    }
+
+    let closed_element = open_elements.pop().ok_or(DomError::HierarchyRequest)?;
+    append_arena_node(tree, document, open_elements, closed_element)
+}
+
+fn finish_arena_open_elements(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<(), DomError> {
+    while let Some(node) = open_elements.pop() {
+        append_arena_node(tree, document, open_elements, node)?;
+    }
+    Ok(())
+}
+
+fn close_arena_definition_item(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<(), DomError> {
+    let mut name = None;
+    for node in open_elements.iter().rev() {
+        let local_name = tree.local_name(*node)?;
+        if matches!(local_name, "dt" | "dd") {
+            name = Some(local_name.to_owned());
+            break;
+        }
+    }
+
+    if let Some(name) = name {
+        close_arena_element(&name, tree, document, open_elements)?;
+    }
+    Ok(())
 }
 
 fn append_node(document: &mut Node, open_elements: &mut [Node], node: Node) {
@@ -220,7 +364,62 @@ fn is_void_element(name: &str) -> bool {
 mod tests {
     use librecore_dom::{Node, NodeKind};
 
-    use super::parse;
+    use super::{parse, parse_to_dom_tree};
+
+    #[test]
+    fn arena_parser_builds_nested_elements_with_attributes_and_text() {
+        let tree = parse_to_dom_tree("<div id='root'>Hello <span>world</span>!</div>")
+            .expect("arena parser builds the document");
+
+        let document = tree.document_node();
+        let roots = tree.children(document).expect("document is valid");
+        assert_eq!(roots.len(), 1);
+        let root = roots[0];
+
+        assert_eq!(tree.local_name(root), Ok("div"));
+        assert_eq!(tree.get_attribute(root, "id"), Ok(Some("root")));
+        assert_eq!(
+            tree.text_content(root),
+            Ok(Some("Hello world!".to_owned()))
+        );
+
+        let children = tree.children(root).expect("root is valid");
+        assert_eq!(children.len(), 3);
+        assert_eq!(
+            tree.node_kind(children[0]),
+            Ok(&NodeKind::Text {
+                data: "Hello ".to_owned()
+            })
+        );
+        assert_eq!(tree.local_name(children[1]), Ok("span"));
+        assert_eq!(
+            tree.text_content(children[1]),
+            Ok(Some("world".to_owned()))
+        );
+        assert_eq!(
+            tree.node_kind(children[2]),
+            Ok(&NodeKind::Text {
+                data: "!".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn arena_parser_applies_list_item_and_ancestor_end_tag_recovery() {
+        let tree = parse_to_dom_tree("<ul><li>one<li><strong>two</ul>")
+            .expect("arena parser builds the recovered tree");
+
+        let document = tree.document_node();
+        let list = tree.children(document).expect("document is valid")[0];
+        assert_eq!(tree.local_name(list), Ok("ul"));
+
+        let items = tree.children(list).expect("list is valid");
+        assert_eq!(items.len(), 2);
+        assert_eq!(tree.local_name(items[0]), Ok("li"));
+        assert_eq!(tree.local_name(items[1]), Ok("li"));
+        assert_eq!(tree.text_content(items[0]), Ok(Some("one".to_owned())));
+        assert_eq!(tree.text_content(items[1]), Ok(Some("two".to_owned())));
+    }
 
     fn element_name(node: &Node) -> Option<&str> {
         match node.kind() {
