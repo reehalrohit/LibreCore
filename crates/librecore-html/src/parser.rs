@@ -1248,16 +1248,12 @@ mod tests {
 
     #[test]
     fn fostered_element_owns_following_text_and_descendants_until_closed() {
-        let document = parse(
-            "<table><div>before<span>child</span>after</div><tr><td>cell</td></tr></table>",
-        );
+        let document =
+            parse("<table><div>before<span>child</span>after</div><tr><td>cell</td></tr></table>");
         let body = body_element(&document);
         assert_eq!(body.children().len(), 2);
         let fostered = element_named(body, "div");
-        assert_eq!(
-            fostered.text_content(),
-            Some("beforechildafter".to_owned())
-        );
+        assert_eq!(fostered.text_content(), Some("beforechildafter".to_owned()));
         let children = fostered.children();
         assert_eq!(children.len(), 3);
         assert!(matches!(children[0].kind(), NodeKind::Text { data } if data == "before"));
