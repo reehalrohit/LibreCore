@@ -1058,8 +1058,7 @@ mod tests {
 
     #[test]
     fn fostered_elements_remain_outside_the_table_when_closed() {
-        let document =
-            parse("<table><div></div><tbody><tr><td>cell</td></tr></tbody></table>");
+        let document = parse("<table><div></div><tbody><tr><td>cell</td></tr></tbody></table>");
         let body = body_element(&document);
         assert_eq!(body.children().len(), 2);
         assert_eq!(element_name(&body.children()[0]), Some("div"));
