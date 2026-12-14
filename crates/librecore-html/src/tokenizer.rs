@@ -61,7 +61,13 @@ pub fn tokenize(input: &str) -> Vec<Token> {
     // Apply it before tokenization so text, comments, names and attribute values agree.
     let characters: Vec<char> = input
         .chars()
-        .map(|character| if character == '\0' { '\u{fffd}' } else { character })
+        .map(|character| {
+            if character == '\0' {
+                '\u{fffd}'
+            } else {
+                character
+            }
+        })
         .collect();
     let mut cursor = 0;
     let mut tokens = Vec::new();
@@ -608,24 +614,24 @@ mod tests {
     #[test]
     fn replaces_null_characters_in_text_comments_and_attribute_values() {
         assert_eq!(
-            tokenize("a\\0<!--b\\0--><p title='c\\0'>d\\0</p>"),
+            tokenize("a\0<!--b\0--><p title='c\0'>d\0</p>"),
             vec![
                 Token::Text {
-                    data: "a\\u{fffd}".to_owned()
+                    data: "a\u{fffd}".to_owned()
                 },
                 Token::Comment {
-                    data: "b\\u{fffd}".to_owned()
+                    data: "b\u{fffd}".to_owned()
                 },
                 Token::StartTag {
                     name: "p".to_owned(),
                     attributes: vec![Attribute {
                         name: "title".to_owned(),
-                        value: Some("c\\u{fffd}".to_owned())
+                        value: Some("c\u{fffd}".to_owned())
                     }],
                     self_closing: false
                 },
                 Token::Text {
-                    data: "d\\u{fffd}".to_owned()
+                    data: "d\u{fffd}".to_owned()
                 },
                 Token::EndTag {
                     name: "p".to_owned()
