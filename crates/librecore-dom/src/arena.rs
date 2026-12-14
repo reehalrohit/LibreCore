@@ -3,7 +3,7 @@
 
 use super::{Attribute, DomError, NodeKind};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TREE_ID: AtomicU64 = AtomicU64::new(1);
@@ -665,6 +665,47 @@ impl DomTree {
         }
 
         Ok(())
+    }
+
+    /// Copies a subtree into the legacy owned-node representation.
+    ///
+    /// This is a compatibility bridge for callers that still consume `Node` rather than
+    /// stable `NodeId` handles. The arena is validated first, and conversion uses an explicit
+    /// traversal stack so deeply nested input does not recurse through the Rust call stack.
+    pub fn to_owned_node(&self, root: NodeId) -> Result<super::Node, DomError> {
+        self.node(root)?;
+        self.validate_invariants()?;
+
+        let mut pending = vec![(root, false)];
+        let mut built: HashMap<NodeId, super::Node> = HashMap::new();
+
+        while let Some((id, expanded)) = pending.pop() {
+            let node = self.node(id)?;
+            if expanded {
+                let mut children = Vec::with_capacity(node.children.len());
+                for child in &node.children {
+                    children.push(
+                        built
+                            .remove(child)
+                            .ok_or(DomError::InvariantViolation)?,
+                    );
+                }
+                built.insert(
+                    id,
+                    super::Node {
+                        kind: node.kind.clone(),
+                        children,
+                    },
+                );
+            } else {
+                pending.push((id, true));
+                for child in node.children.iter().rev() {
+                    pending.push((*child, false));
+                }
+            }
+        }
+
+        built.remove(&root).ok_or(DomError::InvariantViolation)
     }
 
     /// Returns the text content for a node using the supported DOM node kinds.

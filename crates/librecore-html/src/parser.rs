@@ -3,95 +3,30 @@
 
 use std::collections::HashSet;
 
-use librecore_dom::{Attribute as DomAttribute, DomError, DomTree, Node, NodeId, NodeKind};
+use librecore_dom::{Attribute as DomAttribute, DomError, DomTree, Node, NodeId};
 
 use crate::tokenizer::{tokenize, Token};
 
-/// Parses an HTML source string into the experimental LibreCore document tree.
+/// Parses an HTML source string into the legacy owned-node representation.
 ///
-/// This function combines the limited tokenizer with a basic open-element stack. It supports
-/// ordinary nested elements, text, comments, end-tag ancestor recovery, and HTML void elements.
-/// It does not implement the WHATWG tree-construction insertion modes, implied elements,
-/// foster parenting, adoption-agency algorithm, foreign content, or the full character-reference
-/// table. The self-closing flag is ignored for ordinary HTML elements, as required by HTML parsing;
-/// only HTML void elements are inserted without remaining open. Foreign-content self-closing
-/// behavior is not implemented.
+/// The arena-backed parser is the single tree builder. This function converts its validated
+/// document into an owned snapshot for existing callers that do not use stable node handles.
 #[must_use]
 pub fn parse(input: &str) -> Node {
-    let tokens = tokenize(input);
-    parse_tokens(&tokens)
+    let tree = parse_to_dom_tree(input).expect("HTML source must fit in the DOM arena");
+    tree.to_owned_node(tree.document_node())
+        .expect("a validated arena tree converts to the owned representation")
 }
 
-/// Builds a document tree from tokens produced by the experimental LibreCore tokenizer.
+/// Builds a legacy owned-node snapshot from experimental HTML tokens.
 ///
-/// Processing stops at the first EOF token. A missing EOF token is also accepted, and any
-/// remaining open elements are attached to their parents when the token slice ends.
+/// This compatibility API delegates all token handling and tree construction to the arena parser.
 #[must_use]
 pub fn parse_tokens(tokens: &[Token]) -> Node {
-    let mut document = Node::document();
-    let mut open_elements: Vec<Node> = Vec::new();
-
-    for token in tokens {
-        match token {
-            Token::Doctype { .. } | Token::Eof => {
-                if matches!(token, Token::Eof) {
-                    break;
-                }
-            }
-            Token::StartTag {
-                name,
-                attributes,
-                self_closing: _,
-            } => {
-                if closes_paragraph(name) {
-                    close_element("p", &mut document, &mut open_elements);
-                }
-                if name == "li" {
-                    close_element("li", &mut document, &mut open_elements);
-                }
-                if matches!(name.as_str(), "dt" | "dd") {
-                    close_open_definition_item(&mut document, &mut open_elements);
-                }
-
-                let mut seen_names = HashSet::new();
-                let dom_attributes = attributes
-                    .iter()
-                    .filter(|attribute| seen_names.insert(attribute.name.clone()))
-                    .map(|attribute| {
-                        DomAttribute::new(
-                            attribute.name.clone(),
-                            attribute.value.clone().unwrap_or_default(),
-                        )
-                    })
-                    .collect();
-
-                let element = Node::element(name.clone(), dom_attributes);
-                if is_void_element(name) {
-                    append_node(&mut document, &mut open_elements, element);
-                } else {
-                    open_elements.push(element);
-                }
-            }
-            Token::EndTag { name } => {
-                close_element(name, &mut document, &mut open_elements);
-            }
-            Token::Comment { data } => {
-                append_node(
-                    &mut document,
-                    &mut open_elements,
-                    Node::comment(data.clone()),
-                );
-            }
-            Token::Text { data } => {
-                if !data.is_empty() {
-                    append_node(&mut document, &mut open_elements, Node::text(data.clone()));
-                }
-            }
-        }
-    }
-
-    finish_open_elements(&mut document, &mut open_elements);
-    document
+    let tree =
+        parse_tokens_to_dom_tree(tokens).expect("HTML tokens must fit in the DOM arena");
+    tree.to_owned_node(tree.document_node())
+        .expect("a validated arena tree converts to the owned representation")
 }
 
 /// Parses HTML into the arena-backed DOM tree.
@@ -238,71 +173,6 @@ fn close_arena_definition_item(
         close_arena_element(&name, tree, document, open_elements)?;
     }
     Ok(())
-}
-
-fn append_node(document: &mut Node, open_elements: &mut [Node], node: Node) {
-    if let Some(parent) = open_elements.last_mut() {
-        parent
-            .append_child(node)
-            .expect("open elements are always element nodes");
-    } else {
-        document
-            .append_child(node)
-            .expect("the parser document accepts child nodes");
-    }
-}
-
-fn close_element(name: &str, document: &mut Node, open_elements: &mut Vec<Node>) {
-    let matching_position = open_elements.iter().rposition(|node| {
-        matches!(
-            node.kind(),
-            NodeKind::Element { local_name, .. } if local_name == name
-        )
-    });
-
-    let Some(matching_position) = matching_position else {
-        // An end tag without a matching open element is ignored in this limited tree builder.
-        return;
-    };
-
-    // Close descendants first, attaching each to its still-open parent.
-    while open_elements.len() > matching_position + 1 {
-        let child = open_elements
-            .pop()
-            .expect("the stack length was checked before popping");
-        open_elements
-            .last_mut()
-            .expect("the matching ancestor remains on the stack")
-            .append_child(child)
-            .expect("open elements are always element nodes");
-    }
-
-    let closed_element = open_elements
-        .pop()
-        .expect("the matching element remains on the stack");
-    append_node(document, open_elements, closed_element);
-}
-
-fn finish_open_elements(document: &mut Node, open_elements: &mut Vec<Node>) {
-    while let Some(node) = open_elements.pop() {
-        append_node(document, open_elements, node);
-    }
-}
-
-fn close_open_definition_item(document: &mut Node, open_elements: &mut Vec<Node>) {
-    let name = open_elements
-        .iter()
-        .rev()
-        .find_map(|node| match node.kind() {
-            NodeKind::Element { local_name, .. } if matches!(local_name.as_str(), "dt" | "dd") => {
-                Some(local_name.clone())
-            }
-            _ => None,
-        });
-
-    if let Some(name) = name {
-        close_element(&name, document, open_elements);
-    }
 }
 
 fn closes_paragraph(name: &str) -> bool {

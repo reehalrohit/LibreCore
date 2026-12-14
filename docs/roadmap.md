@@ -31,7 +31,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Validate arena-backed HTML parser output before returning it.
 - [x] Add a parallel arena-backed HTML tree-builder entry point with regression coverage.
 - [x] Differential tests verify owned and arena parser tree equivalence across the supported HTML subset.
-- [ ] Make `DomTree` the canonical HTML parser output and retire the legacy owned-tree builder once external API migration is completed.
+- [x] Use `DomTree` as the single HTML tree builder; retain owned `Node` parse APIs as compatibility snapshot adapters.
 - [ ] Complete DOM hierarchy constraints and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.
 - [ ] Initial Web Platform Tests integration.
