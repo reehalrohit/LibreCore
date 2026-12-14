@@ -29,8 +29,8 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
 - [x] Whole-tree invariant audit for slot/free-list consistency, parent-child reciprocity, duplicate references and cycles.
 - [x] Validate arena-backed HTML parser output before returning it.
-- [x] Add a parallel arena-backed HTML tree-builder entry point with regression coverage.
-- [x] Differential tests verify owned and arena parser tree equivalence across the supported HTML subset.
+- [x] Build HTML directly into the arena-backed `DomTree` with parser regression coverage.
+- [x] Compatibility adapter tests verify owned `Node` snapshots match the canonical arena tree across the supported HTML subset.
 - [x] Use `DomTree` as the single HTML tree builder; retain owned `Node` parse APIs as compatibility snapshot adapters.
 - [ ] Complete DOM hierarchy constraints and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.

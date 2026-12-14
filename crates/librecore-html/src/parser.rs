@@ -235,7 +235,8 @@ fn is_void_element(name: &str) -> bool {
 mod tests {
     use librecore_dom::{DomTree, Node, NodeId, NodeKind};
 
-    use super::{parse, parse_to_dom_tree};
+    use super::{parse, parse_to_dom_tree, parse_tokens, parse_tokens_to_dom_tree};
+    use crate::tokenizer::tokenize;
 
     #[test]
     fn arena_and_owned_parsers_match_on_their_shared_html_subset() {
@@ -253,6 +254,16 @@ mod tests {
             let arena = parse_to_dom_tree(input).expect("arena parser accepts this HTML subset");
             assert_tree_equivalent(&owned, &arena, arena.document_node());
         }
+    }
+
+    #[test]
+    fn token_slice_compatibility_adapter_matches_the_canonical_arena_builder() {
+        let tokens = tokenize("<section id='docs'>hello <strong>world</strong></section>");
+        let owned = parse_tokens(&tokens);
+        let arena =
+            parse_tokens_to_dom_tree(&tokens).expect("arena parser accepts the token sequence");
+
+        assert_tree_equivalent(&owned, &arena, arena.document_node());
     }
 
     #[test]
