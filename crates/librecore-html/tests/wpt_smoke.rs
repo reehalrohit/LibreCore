@@ -275,6 +275,12 @@ fn wpt_fixture_paragraph_end_tag_after_hr_reconstructs_a_paragraph() {
     assert_eq!(tree.local_name(children[0]), Ok("p"));
     assert_eq!(tree.local_name(children[1]), Ok("hr"));
     assert_eq!(tree.local_name(children[2]), Ok("p"));
-    assert!(tree.children(children[0]).expect("first p is valid").is_empty());
-    assert!(tree.children(children[2]).expect("second p is valid").is_empty());
+    assert!(tree
+        .children(children[0])
+        .expect("first p is valid")
+        .is_empty());
+    assert!(tree
+        .children(children[2])
+        .expect("second p is valid")
+        .is_empty());
 }
