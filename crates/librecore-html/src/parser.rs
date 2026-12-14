@@ -49,6 +49,7 @@ enum InsertionMode {
     AfterHead,
     InBody,
     InTable,
+    InTableText,
     InTableBody,
     InRow,
     InCell,
@@ -74,6 +75,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut open_elements = vec![html, head];
     let mut body: Option<NodeId> = None;
     let mut mode = InsertionMode::BeforeHead;
+    let mut pending_table_text = String::new();
     let mut index = 0usize;
     let mut document_prefix_children = 0usize;
     let mut doctype_inserted = false;
@@ -84,6 +86,21 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         let mut reprocess = false;
 
         match mode {
+            InsertionMode::InTableText => match token {
+                Token::Text { data } => {
+                    pending_table_text.push_str(data);
+                }
+                _ => {
+                    flush_pending_table_text(
+                        &mut tree,
+                        document,
+                        &open_elements,
+                        &mut pending_table_text,
+                    )?;
+                    mode = InsertionMode::InTable;
+                    reprocess = true;
+                }
+            },
             InsertionMode::InTable => match token {
                 Token::StartTag {
                     name, attributes, ..
@@ -91,11 +108,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                     mode = select_insertion_mode(&tree, &open_elements)?;
                 }
-                Token::Text { data } if data.chars().all(is_html_whitespace) => {
-                    append_arena_text(&mut tree, document, &open_elements, data)?;
-                }
                 Token::Text { data } => {
-                    append_fostered_text(&mut tree, document, &open_elements, data)?;
+                    pending_table_text.push_str(data);
+                    mode = InsertionMode::InTableText;
                 }
                 Token::Comment { data } => {
                     let comment = tree.create_comment(data.clone())?;
@@ -827,6 +842,12 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         }
     }
 
+    flush_pending_table_text(
+        &mut tree,
+        document,
+        &open_elements,
+        &mut pending_table_text,
+    )?;
     if mode != InsertionMode::InBody {
         if matches!(mode, InsertionMode::BeforeHead | InsertionMode::InHead) {
             close_arena_element("head", &mut tree, document, &mut open_elements)?;
@@ -1025,6 +1046,25 @@ fn insert_foster_parented_node(
     } else {
         tree.append_child(parent, node)
     }
+}
+
+fn flush_pending_table_text(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &[NodeId],
+    pending: &mut String,
+) -> Result<(), DomError> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+
+    let result = if pending.chars().all(is_html_whitespace) {
+        append_arena_text(tree, document, open_elements, pending)
+    } else {
+        append_fostered_text(tree, document, open_elements, pending)
+    };
+    pending.clear();
+    result
 }
 
 fn append_fostered_text(
@@ -1566,6 +1606,64 @@ mod tests {
         assert_eq!(element_name(&cells[1]), Some("th"));
         assert_eq!(cells[0].text_content(), Some("A".to_owned()));
         assert_eq!(cells[1].text_content(), Some("B".to_owned()));
+    }
+
+    #[test]
+    fn split_table_character_tokens_are_buffered_before_foster_parenting() {
+        let tokens = vec![
+            Token::StartTag {
+                name: "table".to_owned(),
+                attributes: vec![],
+                self_closing: false,
+            },
+            Token::Text {
+                data: " \n".to_owned(),
+            },
+            Token::Text {
+                data: "before".to_owned(),
+            },
+            Token::EndTag {
+                name: "table".to_owned(),
+            },
+            Token::Eof,
+        ];
+        let document =
+            parse_tokens(&tokens);
+        let body = body_element(&document);
+        assert_eq!(body.children().len(), 2);
+        assert!(matches!(
+            body.children()[0].kind(),
+            NodeKind::Text { data } if data == " \nbefore"
+        ));
+        assert_eq!(element_name(&body.children()[1]), Some("table"));
+    }
+
+    #[test]
+    fn split_whitespace_table_character_tokens_remain_inside_table() {
+        let tokens = vec![
+            Token::StartTag {
+                name: "table".to_owned(),
+                attributes: vec![],
+                self_closing: false,
+            },
+            Token::Text {
+                data: " \n".to_owned(),
+            },
+            Token::Text {
+                data: "\t".to_owned(),
+            },
+            Token::EndTag {
+                name: "table".to_owned(),
+            },
+            Token::Eof,
+        ];
+        let document = parse_tokens(&tokens);
+        let table = element_named(body_element(&document), "table");
+        assert_eq!(table.children().len(), 1);
+        assert!(matches!(
+            table.children()[0].kind(),
+            NodeKind::Text { data } if data == " \n\t"
+        ));
     }
 
     #[test]
