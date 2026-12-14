@@ -172,11 +172,7 @@ impl DomTree {
     }
 
     /// Removes an element attribute and returns its previous value when present.
-    pub fn remove_attribute(
-        &mut self,
-        id: NodeId,
-        name: &str,
-    ) -> Result<Option<String>, DomError> {
+    pub fn remove_attribute(&mut self, id: NodeId, name: &str) -> Result<Option<String>, DomError> {
         match &mut self.node_mut(id)?.kind {
             NodeKind::Element { attributes, .. } => {
                 if let Some(index) = attributes.iter().position(|item| item.name == name) {
@@ -480,10 +476,7 @@ mod tests {
 
         assert_eq!(tree.local_name(text), Err(DomError::NotAnElement));
         assert_eq!(tree.attributes(document), Err(DomError::NotAnElement));
-        assert_eq!(
-            tree.get_attribute(text, "id"),
-            Err(DomError::NotAnElement)
-        );
+        assert_eq!(tree.get_attribute(text, "id"), Err(DomError::NotAnElement));
         assert_eq!(
             tree.set_attribute(text, "id", "value"),
             Err(DomError::NotAnElement)
