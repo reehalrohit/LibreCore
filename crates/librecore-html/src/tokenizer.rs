@@ -46,77 +46,107 @@ pub enum Token {
     Eof,
 }
 
-/// Tokenizes a limited subset of HTML into a sequence ending with Token::Eof.
+/// States used by the tokenizer's character-data dispatch.
 ///
-/// Supported in this first milestone: basic start and end tags, quoted and unquoted attribute
-/// values, valueless attributes, comments, a simple doctype name, text, and a small set of
-/// semicolon-terminated character references. Supported named references are amp, lt, gt, quot,
-/// apos and nbsp; decimal and hexadecimal numeric references are also supported. Unknown named
-/// references and references without a semicolon are preserved literally. Raw-text states, script
-/// data, namespaces, full numeric-reference preprocessing, malformed-input recovery rules and full
-/// WHATWG HTML tokenization are not implemented. This function is not a conforming tokenizer.
+/// The tag and attribute subroutines below implement their own local transitions. RCDATA,
+/// RAWTEXT, script-data and plaintext are explicit top-level states so their different character
+/// reference and end-tag behavior is not hidden inside the Data-state dispatcher.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TokenizerState {
+    Data,
+    Rcdata,
+    Rawtext,
+    ScriptData,
+    Plaintext,
+}
+
+fn special_state_for_tag(name: &str) -> Option<TokenizerState> {
+    match name {
+        "title" | "textarea" => Some(TokenizerState::Rcdata),
+        "style" | "xmp" | "iframe" | "noembed" | "noframes" => Some(TokenizerState::Rawtext),
+        "script" => Some(TokenizerState::ScriptData),
+        "plaintext" => Some(TokenizerState::Plaintext),
+        _ => None,
+    }
+}
+
+/// Tokenizes the supported HTML subset into a sequence ending with Token::Eof.
+///
+/// This state-driven implementation is still partial: tag/attribute parsing, comment parsing,
+/// doctype parsing and character references are not yet a complete transcription of the WHATWG
+/// tokenizer. Script-data escaped and double-escaped transitions are also still outstanding.
 #[must_use]
 pub fn tokenize(input: &str) -> Vec<Token> {
-    // HTML input preprocessing replaces U+0000 with the replacement character.
-    // Apply it before tokenization so text, comments, names and attribute values agree.
     let characters: Vec<char> = input
         .chars()
-        .map(|character| {
-            if character == '\0' {
-                '\u{fffd}'
-            } else {
-                character
-            }
-        })
+        .map(|character| if character == '\\0' { '\\u{fffd}' } else { character })
         .collect();
     let mut cursor = 0;
     let mut tokens = Vec::new();
+    let mut state = TokenizerState::Data;
+    let mut special_tag: Option<String> = None;
 
     while cursor < characters.len() {
-        if starts_with_ascii_case_insensitive(&characters, cursor, "<!--") {
-            tokens.push(parse_comment(&characters, &mut cursor));
-        } else if is_doctype_start(&characters, cursor) {
-            tokens.push(parse_doctype(&characters, &mut cursor));
-        } else if is_bogus_comment_start(&characters, cursor) {
-            tokens.push(parse_bogus_comment(&characters, &mut cursor));
-        } else if is_end_tag_start(&characters, cursor) {
-            tokens.push(parse_end_tag(&characters, &mut cursor));
-        } else if is_start_tag_start(&characters, cursor) {
-            if let Some(token) = parse_start_tag(&characters, &mut cursor) {
-                let raw_text_context = match &token {
-                    Token::StartTag {
-                        name,
-                        self_closing: false,
-                        ..
-                    } => raw_text_character_reference_mode(name)
-                        .map(|decode_references| (name.clone(), decode_references)),
-                    _ => None,
-                };
-
-                tokens.push(token);
-
-                if let Some((name, decode_references)) = raw_text_context {
-                    consume_special_text(
-                        &characters,
-                        &mut cursor,
-                        &name,
-                        decode_references,
-                        &mut tokens,
-                    );
+        match state {
+            TokenizerState::Data => {
+                if starts_with_ascii_case_insensitive(&characters, cursor, "<!--") {
+                    tokens.push(parse_comment(&characters, &mut cursor));
+                } else if is_doctype_start(&characters, cursor) {
+                    tokens.push(parse_doctype(&characters, &mut cursor));
+                } else if is_bogus_comment_start(&characters, cursor) {
+                    tokens.push(parse_bogus_comment(&characters, &mut cursor));
+                } else if is_end_tag_start(&characters, cursor) {
+                    tokens.push(parse_end_tag(&characters, &mut cursor));
+                } else if is_start_tag_start(&characters, cursor) {
+                    if let Some(token) = parse_start_tag(&characters, &mut cursor) {
+                        let transition = match &token {
+                            Token::StartTag {
+                                name,
+                                self_closing: false,
+                                ..
+                            } => special_state_for_tag(name).map(|next| (next, name.clone())),
+                            _ => None,
+                        };
+                        tokens.push(token);
+                        if let Some((next_state, tag_name)) = transition {
+                            state = next_state;
+                            special_tag = Some(tag_name);
+                        }
+                    }
+                } else {
+                    let text_start = cursor;
+                    while cursor < characters.len() && !is_markup_start(&characters, cursor) {
+                        cursor += 1;
+                    }
+                    if text_start == cursor {
+                        cursor += 1;
+                    }
+                    let raw_text: String = characters[text_start..cursor].iter().collect();
+                    tokens.push(Token::Text {
+                        data: decode_character_references(&raw_text),
+                    });
                 }
             }
-        } else {
-            let start = cursor;
-            while cursor < characters.len() && !is_markup_start(&characters, cursor) {
-                cursor += 1;
+            special_state @ (TokenizerState::Rcdata
+            | TokenizerState::Rawtext
+            | TokenizerState::ScriptData
+            | TokenizerState::Plaintext) => {
+                let Some(tag_name) = special_tag.take() else {
+                    // Defensive recovery for an invalid internal state.
+                    state = TokenizerState::Data;
+                    continue;
+                };
+                let decode_references = special_state == TokenizerState::Rcdata;
+                consume_special_text(
+                    &characters,
+                    &mut cursor,
+                    &tag_name,
+                    decode_references,
+                    special_state == TokenizerState::Plaintext,
+                    &mut tokens,
+                );
+                state = TokenizerState::Data;
             }
-            if start == cursor {
-                cursor += 1;
-            }
-            let raw_text: String = characters[start..cursor].iter().collect();
-            tokens.push(Token::Text {
-                data: decode_character_references(&raw_text),
-            });
         }
     }
 
@@ -173,33 +203,21 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
         || is_end_tag_start(characters, cursor)
 }
 
-/// Returns whether a supported special-text element decodes character references.
-///
-/// true is used for the limited RCDATA handling of title and textarea. false is used for the
-/// limited RAWTEXT handling of script and style.
-fn raw_text_character_reference_mode(name: &str) -> Option<bool> {
-    match name {
-        "title" | "textarea" => Some(true),
-        "script" | "style" | "plaintext" => Some(false),
-        _ => None,
-    }
-}
-
 /// Consumes special element text up to its matching end-tag candidate.
 ///
-/// This is a bounded approximation, not the WHATWG tokenizer's RCDATA, RAWTEXT or script-data
-/// state machine. Script escaped/double-escaped states and the full appropriate-end-tag rules
-/// are not implemented.
+/// This scanner is bounded and still does not implement the complete WHATWG script-data,
+/// escaped or double-escaped transitions.
 fn consume_special_text(
     characters: &[char],
     cursor: &mut usize,
     tag_name: &str,
     decode_references: bool,
+    plaintext: bool,
     tokens: &mut Vec<Token>,
 ) {
     let text_start = *cursor;
 
-    if tag_name == "plaintext" {
+    if plaintext {
         *cursor = characters.len();
     } else {
         while *cursor < characters.len()
