@@ -617,8 +617,7 @@ mod tests {
 
     #[test]
     fn unrelated_end_tags_inside_head_do_not_implicitly_close_head() {
-        let document =
-            parse("<script><div></script></div><title><p></title><p><p>");
+        let document = parse("<script><div></script></div><title><p></title><p><p>");
         let head = head_element(&document);
         let script = element_named(head, "script");
         let title = element_named(head, "title");
