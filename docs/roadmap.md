@@ -1,0 +1,71 @@
+# LibreCore roadmap
+
+This roadmap describes intended milestones, not release-date commitments.
+
+## Phase 0 — Repository and parser foundation
+
+- [x] Public repository and GPL-3.0 licence.
+- [x] Rust workspace.
+- [x] Minimal DOM tree model.
+- [x] Limited HTML tokenizer with unit tests.
+- [x] CI checks for formatting, linting and tests.
+
+## Phase 1 — HTML and DOM foundations
+
+- [ ] HTML tokenizer conformance design and state-machine implementation.
+- [ ] HTML tree-construction algorithm.
+- [ ] DOM node identity, parent/child relationships and mutation model.
+- [ ] Parser error-recovery tests.
+- [ ] Initial Web Platform Tests integration.
+
+## Phase 2 — CSS and layout
+
+- [ ] CSS tokenizer and parser.
+- [ ] Selectors and specificity.
+- [ ] Cascade and computed values.
+- [ ] Block and inline formatting foundations.
+- [ ] Basic text measurement and line layout.
+
+## Phase 3 — Rendering
+
+- [ ] Display list representation.
+- [ ] Text, backgrounds, borders and images.
+- [ ] Scrolling and clipping.
+- [ ] Platform graphics backend.
+- [ ] Screenshot-based regression tests.
+
+## Phase 4 — LibreJS
+
+- [ ] Lexer and parser.
+- [ ] Syntax tree and interpreter.
+- [ ] Value and object model.
+- [ ] Garbage collection.
+- [ ] Bytecode and virtual machine.
+- [ ] ECMAScript conformance test strategy.
+
+## Phase 5 — Browser platform
+
+- [ ] HTTP and HTTPS request pipeline.
+- [ ] TLS and certificate validation via reviewed libraries.
+- [ ] URL parsing and origin model.
+- [ ] Cookies, cache and storage.
+- [ ] DOM APIs and browser event loop.
+- [ ] Security isolation and permission model.
+
+## Phase 6 — Android browser
+
+- [ ] Kotlin Android application shell.
+- [ ] Rust engine integration through a narrow native boundary.
+- [ ] Navigation, tabs, history and bookmarks.
+- [ ] Downloads and permissions.
+- [ ] ARM64 packaging and device testing.
+
+## Phase 7 — Compatibility and release readiness
+
+- [ ] HTML, CSS and JavaScript conformance suites.
+- [ ] Fuzzing and security review.
+- [ ] Performance profiling on real devices.
+- [ ] Accessibility and localization.
+- [ ] Reproducible release builds and documented support policy.
+
+A milestone is complete only when implementation, tests, documentation and review support that claim.
