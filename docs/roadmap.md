@@ -30,6 +30,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Add an initial insertion-mode state machine for BeforeHead, InHead, AfterHead and partial InBody, including implied head/body elements.
 - [x] Add an initial table insertion-mode slice for table sections, rows, cells, captions and column groups, with basic nested-table mode restoration.
 - [x] Add bounded foster parenting for non-whitespace table text and fostered elements, with malformed table recovery tests.
+- [x] Add `InTableText` buffering so adjacent character tokens are classified as one whitespace or non-whitespace run before insertion.
 - [x] Preserve foster-parented element descendants and end-of-input placement; prevent row, cell and section end tags from crossing table scope boundaries.
 - [x] Add initial select and select-in-table insertion modes for option/optgroup closure, nested-select recovery, input/textarea reprocessing, `hr` insertion and table-token reprocessing, with parser regression tests.
 - [ ] Complete standards-oriented HTML tree construction, including initial/doctype modes, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
@@ -48,7 +49,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Add a project-owned malformed-input regression corpus that checks parser termination and DOM invariants.
 - [x] Add focused recovery for unmatched paragraph and break end tags, heading closure, nested list-item scope, and unrelated end tags in the head.
 - [ ] Comprehensive parser error-recovery tests with expected tree and parse-error outcomes across the WHATWG cases.
-- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with nine focused smoke tests and four vendored #data/#document expected-tree fixtures run in a dedicated CI step.
+- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with nine focused smoke tests and 20 vendored #data/#document expected-tree fixtures run in a dedicated CI step.
 - [ ] Full WPT harness, expected-DOM comparison and broad tokenizer/tree-construction corpus.
 
 ## Phase 2 — CSS and layout
