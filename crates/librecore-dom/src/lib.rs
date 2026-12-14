@@ -235,8 +235,12 @@ impl Node {
             }
 
             if let Some(previous) = normalized.last_mut() {
-                if let (NodeKind::Text { data: previous_data }, NodeKind::Text { data }) =
-                    (&mut previous.kind, &child.kind)
+                if let (
+                    NodeKind::Text {
+                        data: previous_data,
+                    },
+                    NodeKind::Text { data },
+                ) = (&mut previous.kind, &child.kind)
                 {
                     previous_data.push_str(data);
                     continue;

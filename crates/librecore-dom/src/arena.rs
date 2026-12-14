@@ -630,25 +630,27 @@ mod tests {
         let comment = tree
             .create_comment("boundary")
             .expect("comment is allocated");
-        let empty_after_comment = tree
-            .create_text("")
-            .expect("empty text is allocated");
-        let after_comment = tree
-            .create_text("!")
-            .expect("text is allocated");
+        let empty_after_comment = tree.create_text("").expect("empty text is allocated");
+        let after_comment = tree.create_text("!").expect("text is allocated");
         let nested = tree
             .create_element("span", vec![])
             .expect("nested element is allocated");
         let nested_first = tree
             .create_text("nested ")
             .expect("nested text is allocated");
-        let nested_second = tree
-            .create_text("text")
-            .expect("nested text is allocated");
+        let nested_second = tree.create_text("text").expect("nested text is allocated");
 
         tree.append_child(tree.document_node(), root)
             .expect("root is attached");
-        for child in [first, empty, second, comment, empty_after_comment, after_comment, nested] {
+        for child in [
+            first,
+            empty,
+            second,
+            comment,
+            empty_after_comment,
+            after_comment,
+            nested,
+        ] {
             tree.append_child(root, child).expect("child is attached");
         }
         tree.append_child(nested, nested_first)
