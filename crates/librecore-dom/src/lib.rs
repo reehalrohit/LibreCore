@@ -126,6 +126,25 @@ impl Node {
         &self.children
     }
 
+    /// Returns an element's local name.
+    ///
+    /// Element names are stored in normalized form by the HTML tokenizer. This accessor does
+    /// not perform case folding for nodes created directly through the DOM API.
+    pub fn local_name(&self) -> Result<&str, DomError> {
+        match &self.kind {
+            NodeKind::Element { local_name, .. } => Ok(local_name),
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Returns an element's attributes in their stored order.
+    pub fn attributes(&self) -> Result<&[Attribute], DomError> {
+        match &self.kind {
+            NodeKind::Element { attributes, .. } => Ok(attributes),
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
     /// Returns an element attribute by name.
     ///
     /// Attribute names are matched exactly; callers are responsible for normalization.
@@ -303,6 +322,30 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["type", "placeholder"]
         );
+    }
+
+    #[test]
+    fn element_metadata_can_be_read_without_matching_node_internals() {
+        let element = Node::element(
+            "section",
+            vec![Attribute::new("id", "content"), Attribute::new("role", "main")],
+        );
+
+        assert_eq!(element.local_name(), Ok("section"));
+        assert_eq!(
+            element.attributes(),
+            Ok(&[
+                Attribute::new("id", "content"),
+                Attribute::new("role", "main")
+            ][..])
+        );
+    }
+
+    #[test]
+    fn element_metadata_accessors_reject_non_elements() {
+        let document = Node::document();
+        assert_eq!(document.local_name(), Err(DomError::NotAnElement));
+        assert_eq!(document.attributes(), Err(DomError::NotAnElement));
     }
 
     #[test]
