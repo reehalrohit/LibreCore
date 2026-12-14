@@ -58,6 +58,8 @@ pub enum DomError {
     ChildrenNotAllowed,
     /// The requested child index is outside the valid range.
     IndexOutOfBounds,
+    /// The operation requires an element node.
+    NotAnElement,
 }
 
 impl fmt::Display for DomError {
@@ -67,6 +69,7 @@ impl fmt::Display for DomError {
                 formatter.write_str("this node kind cannot contain children")
             }
             Self::IndexOutOfBounds => formatter.write_str("child index is out of bounds"),
+            Self::NotAnElement => formatter.write_str("this operation requires an element node"),
         }
     }
 }
@@ -121,6 +124,56 @@ impl Node {
     #[must_use]
     pub fn children(&self) -> &[Node] {
         &self.children
+    }
+
+    /// Returns an element attribute by name.
+    ///
+    /// Attribute names are matched exactly; callers are responsible for normalization.
+    pub fn get_attribute(&self, name: &str) -> Result<Option<&str>, DomError> {
+        match &self.kind {
+            NodeKind::Element { attributes, .. } => Ok(attributes
+                .iter()
+                .find(|attribute| attribute.name == name)
+                .map(|attribute| attribute.value.as_str())),
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Sets an element attribute, replacing its value without changing its position.
+    ///
+    /// If the attribute does not exist, it is appended to the end of the attribute list.
+    pub fn set_attribute(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Result<(), DomError> {
+        let name = name.into();
+        let value = value.into();
+        match &mut self.kind {
+            NodeKind::Element { attributes, .. } => {
+                if let Some(attribute) = attributes.iter_mut().find(|item| item.name == name) {
+                    attribute.value = value;
+                } else {
+                    attributes.push(Attribute::new(name, value));
+                }
+                Ok(())
+            }
+            _ => Err(DomError::NotAnElement),
+        }
+    }
+
+    /// Removes an element attribute and returns its previous value when present.
+    pub fn remove_attribute(&mut self, name: &str) -> Result<Option<String>, DomError> {
+        match &mut self.kind {
+            NodeKind::Element { attributes, .. } => {
+                if let Some(index) = attributes.iter().position(|item| item.name == name) {
+                    Ok(Some(attributes.remove(index).value))
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => Err(DomError::NotAnElement),
+        }
     }
 
     /// Appends a child to a document or element node.
@@ -212,6 +265,52 @@ mod tests {
         );
         assert_eq!(parent.remove_child(0), Err(DomError::IndexOutOfBounds));
         assert!(parent.children().is_empty());
+    }
+
+    #[test]
+    fn element_attributes_can_be_read_set_and_removed() {
+        let mut element = Node::element(
+            "input",
+            vec![Attribute::new("type", "text"), Attribute::new("name", "query")],
+        );
+
+        assert_eq!(element.get_attribute("type"), Ok(Some("text")));
+        element
+            .set_attribute("type", "search")
+            .expect("existing attribute can be updated");
+        element
+            .set_attribute("placeholder", "Search")
+            .expect("new attribute can be added");
+
+        assert_eq!(element.get_attribute("type"), Ok(Some("search")));
+        assert_eq!(element.get_attribute("placeholder"), Ok(Some("Search")));
+        assert_eq!(
+            element.remove_attribute("name"),
+            Ok(Some("query".to_owned()))
+        );
+        assert_eq!(element.remove_attribute("missing"), Ok(None));
+
+        let NodeKind::Element { attributes, .. } = element.kind() else {
+            panic!("expected element node");
+        };
+        assert_eq!(
+            attributes.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(),
+            vec!["type", "placeholder"]
+        );
+    }
+
+    #[test]
+    fn attribute_operations_reject_non_element_nodes() {
+        let mut document = Node::document();
+        assert_eq!(document.get_attribute("lang"), Err(DomError::NotAnElement));
+        assert_eq!(
+            document.set_attribute("lang", "en"),
+            Err(DomError::NotAnElement)
+        );
+        assert_eq!(
+            document.remove_attribute("lang"),
+            Err(DomError::NotAnElement)
+        );
     }
 
     #[test]

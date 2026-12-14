@@ -22,6 +22,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Limited definition-list item auto-closure when a new `dt` or `dd` start tag appears.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
+- [x] Basic element attribute lookup, insertion, update and removal.
 - [ ] DOM node identity, parent pointers and a standards-oriented mutation model.
 - [ ] Comprehensive parser error-recovery tests.
 - [ ] Initial Web Platform Tests integration.
