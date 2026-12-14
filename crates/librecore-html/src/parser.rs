@@ -37,97 +37,360 @@ pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
     parse_tokens_to_dom_tree(&tokens)
 }
 
-/// Builds an arena-backed DOM tree from experimental HTML tokens.
+/// The deliberately supported tree-construction insertion modes.
 ///
-/// Processing stops at the first EOF token. A missing EOF token is also accepted, and remaining
-/// open elements are attached in stack order when the token slice ends.
+/// These first modes establish the implied html/head/body structure. Table, select, template,
+/// frameset, foreign-content and adoption-agency modes remain separate future work.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum InsertionMode {
+    BeforeHead,
+    InHead,
+    AfterHead,
+    InBody,
+}
+
+/// Builds an arena-backed DOM tree using a small, explicit insertion-mode state machine.
+///
+/// The implementation currently covers BeforeHead, InHead, AfterHead and a partial InBody mode.
+/// It is standards-oriented scaffolding, not a complete WHATWG tree builder.
 pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut tree = DomTree::new();
     let document = tree.document_node();
-    // The HTML parser always creates the Document's single document element. An explicit
-    // <html> start tag later contributes attributes to this implied element.
     let html = tree.create_element("html", Vec::new())?;
     tree.append_child(document, html)?;
-    let mut open_elements: Vec<NodeId> = vec![html];
 
-    for token in tokens {
-        match token {
-            Token::Doctype { .. } => {}
-            Token::Eof => break,
-            Token::StartTag {
-                name,
-                attributes,
-                self_closing: _,
-            } => {
-                if name == "html" {
-                    for attribute in attributes {
-                        tree.set_attribute(
-                            html,
-                            attribute.name.clone(),
-                            attribute.value.clone().unwrap_or_default(),
-                        )?;
-                    }
-                    continue;
-                }
-                if name == "p" || closes_paragraph(name) {
-                    close_arena_element("p", &mut tree, document, &mut open_elements)?;
-                }
-                if name == "li" {
-                    close_arena_element("li", &mut tree, document, &mut open_elements)?;
-                }
-                if matches!(name.as_str(), "dt" | "dd") {
-                    close_arena_definition_item(&mut tree, document, &mut open_elements)?;
-                }
+    // The head element is implied up front. The body is inserted when parsing leaves AfterHead.
+    let head = tree.create_element("head", Vec::new())?;
+    tree.append_child(html, head)?;
+    let mut open_elements = vec![html, head];
+    let mut body: Option<NodeId> = None;
+    let mut mode = InsertionMode::BeforeHead;
+    let mut index = 0usize;
+    let mut leading_document_comments = 0usize;
+    let mut reached_eof = false;
 
-                let mut seen_names = HashSet::new();
-                let dom_attributes = attributes
-                    .iter()
-                    .filter(|attribute| seen_names.insert(attribute.name.clone()))
-                    .map(|attribute| {
-                        DomAttribute::new(
-                            attribute.name.clone(),
-                            attribute.value.clone().unwrap_or_default(),
-                        )
-                    })
-                    .collect();
+    while index < tokens.len() && !reached_eof {
+        let token = &tokens[index];
+        let mut reprocess = false;
 
-                let element = tree.create_element(name.clone(), dom_attributes)?;
-                if is_void_element(name) {
-                    append_arena_node(&mut tree, document, &open_elements, element)?;
-                } else {
-                    open_elements.push(element);
+        match mode {
+            InsertionMode::BeforeHead => match token {
+                Token::Doctype { .. } => {}
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    tree.insert_child(document, leading_document_comments, comment)?;
+                    leading_document_comments += 1;
                 }
-            }
-            Token::EndTag { name } => {
-                if name != "html" {
+                Token::Text { data } if data.chars().all(is_html_whitespace) => {}
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "html" => {
+                    merge_dom_attributes(&mut tree, html, attributes)?;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "head" => {
+                    merge_dom_attributes(&mut tree, head, attributes)?;
+                    mode = InsertionMode::InHead;
+                }
+                Token::Eof => {
+                    mode = InsertionMode::InHead;
+                    reprocess = true;
+                }
+                _ => {
+                    mode = InsertionMode::InHead;
+                    reprocess = true;
+                }
+            },
+            InsertionMode::InHead => match token {
+                Token::Doctype { .. } => {}
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Text { data } if data.chars().all(is_html_whitespace) => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Text { .. } => {
+                    close_arena_element("head", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::AfterHead;
+                    reprocess = true;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "html" => {
+                    merge_dom_attributes(&mut tree, html, attributes)?;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "head" => {
+                    merge_dom_attributes(&mut tree, head, attributes)?;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if is_head_element(name) => {
+                    insert_body_element(
+                        &mut tree,
+                        document,
+                        &mut open_elements,
+                        name,
+                        attributes,
+                    )?;
+                }
+                Token::StartTag {
+                    name: "body",
+                    attributes,
+                    ..
+                } => {
+                    close_arena_element("head", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::AfterHead;
+                    reprocess = true;
+                    // The body start tag is reprocessed in AfterHead, where its attributes apply.
+                    let _ = attributes;
+                }
+                Token::EndTag { name } if name == "head" => {
+                    close_arena_element("head", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::AfterHead;
+                }
+                Token::EndTag { name } if name == "html" => {
+                    close_arena_element("head", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::AfterHead;
+                    reprocess = true;
+                }
+                Token::EndTag { name } if is_head_element(name) => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
                 }
-            }
-            Token::Comment { data } => {
-                let comment = tree.create_comment(data.clone())?;
-                append_arena_node(&mut tree, document, &open_elements, comment)?;
-            }
-            Token::Text { data } => {
-                if !data.is_empty() {
-                    let parent = open_elements.last().copied().unwrap_or(document);
-                    let previous_sibling = tree.children(parent)?.last().copied();
-                    let adjacent_text = previous_sibling
-                        .filter(|node| matches!(tree.node_kind(*node), Ok(NodeKind::Text { .. })));
-
-                    if let Some(text_node) = adjacent_text {
-                        tree.append_character_data(text_node, data)?;
-                    } else {
-                        let text = tree.create_text(data.clone())?;
-                        append_arena_node(&mut tree, document, &open_elements, text)?;
+                Token::Eof => {
+                    close_arena_element("head", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::AfterHead;
+                    reprocess = true;
+                }
+                _ => {
+                    close_arena_element("head", &mut tree, document, &mut open_elements)?;
+                    mode = InsertionMode::AfterHead;
+                    reprocess = true;
+                }
+            },
+            InsertionMode::AfterHead => match token {
+                Token::Doctype { .. } => {}
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Text { data } if data.chars().all(is_html_whitespace) => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "html" => {
+                    merge_dom_attributes(&mut tree, html, attributes)?;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "body" => {
+                    let body_node = tree.create_element(
+                        "body",
+                        dom_attributes(attributes),
+                    )?;
+                    tree.append_child(html, body_node)?;
+                    open_elements = vec![html, body_node];
+                    body = Some(body_node);
+                    mode = InsertionMode::InBody;
+                }
+                Token::Eof => {
+                    ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
+                    mode = InsertionMode::InBody;
+                    reprocess = true;
+                }
+                _ => {
+                    ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
+                    mode = InsertionMode::InBody;
+                    reprocess = true;
+                }
+            },
+            InsertionMode::InBody => match token {
+                Token::Doctype { .. } | Token::Eof => {
+                    reached_eof = matches!(token, Token::Eof);
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "html" => {
+                    merge_dom_attributes(&mut tree, html, attributes)?;
+                }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } if name == "body" => {
+                    if let Some(body_node) = body {
+                        merge_dom_attributes(&mut tree, body_node, attributes)?;
                     }
                 }
-            }
+                Token::StartTag {
+                    name,
+                    attributes,
+                    ..
+                } => {
+                    insert_body_element(
+                        &mut tree,
+                        document,
+                        &mut open_elements,
+                        name,
+                        attributes,
+                    )?;
+                }
+                Token::EndTag { name } if matches!(name.as_str(), "html" | "body") => {}
+                Token::EndTag { name } => {
+                    close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Text { data } => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+            },
+        }
+
+        if !reprocess && !reached_eof {
+            index += 1;
         }
     }
 
+    if mode != InsertionMode::InBody {
+        if matches!(mode, InsertionMode::BeforeHead | InsertionMode::InHead) {
+            close_arena_element("head", &mut tree, document, &mut open_elements)?;
+        }
+        ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
+    }
     finish_arena_open_elements(&mut tree, document, &mut open_elements)?;
     tree.validate_invariants()?;
     Ok(tree)
+}
+
+fn is_html_whitespace(character: char) -> bool {
+    matches!(character as u32, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
+}
+
+fn is_head_element(name: &str) -> bool {
+    matches!(
+        name,
+        "base" | "basefont" | "bgsound" | "link" | "meta" | "title" | "noframes" | "style" | "script" | "template"
+    )
+}
+
+fn dom_attributes(attributes: &[crate::tokenizer::Attribute]) -> Vec<DomAttribute> {
+    let mut seen_names = HashSet::new();
+    attributes
+        .iter()
+        .filter(|attribute| seen_names.insert(attribute.name.clone()))
+        .map(|attribute| {
+            DomAttribute::new(
+                attribute.name.clone(),
+                attribute.value.clone().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn merge_dom_attributes(
+    tree: &mut DomTree,
+    element: NodeId,
+    attributes: &[crate::tokenizer::Attribute],
+) -> Result<(), DomError> {
+    for attribute in attributes {
+        if tree.get_attribute(element, &attribute.name)?.is_none() {
+            tree.set_attribute(
+                element,
+                attribute.name.clone(),
+                attribute.value.clone().unwrap_or_default(),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn ensure_body(
+    tree: &mut DomTree,
+    html: NodeId,
+    body: &mut Option<NodeId>,
+    open_elements: &mut Vec<NodeId>,
+) -> Result<NodeId, DomError> {
+    if let Some(body_node) = *body {
+        *open_elements = vec![html, body_node];
+        return Ok(body_node);
+    }
+
+    let body_node = tree.create_element("body", Vec::new())?;
+    tree.append_child(html, body_node)?;
+    *body = Some(body_node);
+    *open_elements = vec![html, body_node];
+    Ok(body_node)
+}
+
+fn insert_body_element(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &mut Vec<NodeId>,
+    name: &str,
+    attributes: &[crate::tokenizer::Attribute],
+) -> Result<(), DomError> {
+    if name == "p" || closes_paragraph(name) {
+        close_arena_element("p", tree, document, open_elements)?;
+    }
+    if name == "li" {
+        close_arena_element("li", tree, document, open_elements)?;
+    }
+    if matches!(name, "dt" | "dd") {
+        close_arena_definition_item(tree, document, open_elements)?;
+    }
+
+    let element = tree.create_element(name, dom_attributes(attributes))?;
+    if is_void_element(name) {
+        append_arena_node(tree, document, open_elements, element)?;
+    } else {
+        open_elements.push(element);
+    }
+    Ok(())
+}
+
+fn append_arena_text(
+    tree: &mut DomTree,
+    document: NodeId,
+    open_elements: &[NodeId],
+    data: &str,
+) -> Result<(), DomError> {
+    if data.is_empty() {
+        return Ok(());
+    }
+    let parent = open_elements.last().copied().unwrap_or(document);
+    let previous_sibling = tree.children(parent)?.last().copied();
+    let adjacent_text =
+        previous_sibling.filter(|node| matches!(tree.node_kind(*node), Ok(NodeKind::Text { .. })));
+
+    if let Some(text_node) = adjacent_text {
+        tree.append_character_data(text_node, data)
+    } else {
+        let text = tree.create_text(data.to_owned())?;
+        append_arena_node(tree, document, open_elements, text)
+    }
 }
 
 fn append_arena_node(
