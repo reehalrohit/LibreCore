@@ -61,7 +61,11 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
             } => {
                 if name == "html" {
                     for attribute in attributes {
-                        tree.set_attribute(html, attribute.name.clone(), attribute.value.clone().unwrap_or_default())?;
+                        tree.set_attribute(
+                            html,
+                            attribute.name.clone(),
+                            attribute.value.clone().unwrap_or_default(),
+                        )?;
                     }
                     continue;
                 }
