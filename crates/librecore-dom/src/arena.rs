@@ -152,20 +152,33 @@ impl DomTree {
                     if id != self.document || node.parent.is_some() {
                         return Err(DomError::InvariantViolation);
                     }
-                    let mut element_count = 0usize;
-                    for child_id in &node.children {
+                    let mut element_position = None;
+                    let mut doctype_position = None;
+                    for (position, child_id) in node.children.iter().enumerate() {
                         match &self.node(*child_id)?.kind {
-                            NodeKind::Element { .. } => element_count += 1,
+                            NodeKind::Element { .. } => {
+                                if element_position.replace(position).is_some() {
+                                    return Err(DomError::InvariantViolation);
+                                }
+                            }
+                            NodeKind::DocumentType { .. } => {
+                                if doctype_position.replace(position).is_some() {
+                                    return Err(DomError::InvariantViolation);
+                                }
+                            }
                             NodeKind::Comment { .. } => {}
                             _ => return Err(DomError::InvariantViolation),
                         }
                     }
-                    if element_count > 1 {
+                    if doctype_position
+                        .zip(element_position)
+                        .is_some_and(|(doctype, element)| doctype > element)
+                    {
                         return Err(DomError::InvariantViolation);
                     }
                 }
                 NodeKind::Element { .. } => {}
-                NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+                NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                     if !node.children.is_empty() {
                         return Err(DomError::InvariantViolation);
                     }
@@ -179,7 +192,11 @@ impl DomTree {
                 }
 
                 let child = self.node(*child_id)?;
-                if matches!(&child.kind, NodeKind::Document) || child.parent != Some(id) {
+                if matches!(&child.kind, NodeKind::Document)
+                    || (matches!(&child.kind, NodeKind::DocumentType { .. })
+                        && !matches!(&node.kind, NodeKind::Document))
+                    || child.parent != Some(id)
+                {
                     return Err(DomError::InvariantViolation);
                 }
             }
@@ -250,6 +267,20 @@ impl DomTree {
         self.allocate(NodeKind::Element {
             local_name: local_name.into(),
             attributes,
+        })
+    }
+
+    /// Creates a detached DocumentType node.
+    pub fn create_document_type(
+        &mut self,
+        name: impl Into<String>,
+        public_id: Option<String>,
+        system_id: Option<String>,
+    ) -> Result<NodeId, DomError> {
+        self.allocate(NodeKind::DocumentType {
+            name: name.into(),
+            public_id,
+            system_id,
         })
     }
 
@@ -463,17 +494,21 @@ impl DomTree {
         index: usize,
         child: NodeId,
     ) -> Result<(), DomError> {
-        match &self.node(parent)?.kind {
+        let parent_kind = &self.node(parent)?.kind;
+        match parent_kind {
             NodeKind::Document | NodeKind::Element { .. } => {}
-            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
         }
 
-        if matches!(&self.node(child)?.kind, NodeKind::Document) {
+        let child_kind = &self.node(child)?.kind;
+        if matches!(child_kind, NodeKind::Document)
+            || (matches!(child_kind, NodeKind::DocumentType { .. })
+                && !matches!(parent_kind, NodeKind::Document))
+        {
             return Err(DomError::HierarchyRequest);
         }
-        self.validate_document_insertion(parent, child, None)?;
 
         let mut ancestor = Some(parent);
         while let Some(candidate) = ancestor {
@@ -505,6 +540,8 @@ impl DomTree {
                 }
             }
         }
+
+        self.validate_document_insertion(parent, child, None, index)?;
 
         if let Some(old_parent_id) = old_parent {
             let old_parent_node = self.node_mut(old_parent_id)?;
@@ -555,9 +592,10 @@ impl DomTree {
         old_child: NodeId,
         new_child: NodeId,
     ) -> Result<NodeId, DomError> {
-        match &self.node(parent)?.kind {
+        let parent_kind = &self.node(parent)?.kind;
+        match parent_kind {
             NodeKind::Document | NodeKind::Element { .. } => {}
-            NodeKind::Text { .. } | NodeKind::Comment { .. } => {
+            NodeKind::Text { .. } | NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {
                 return Err(DomError::ChildrenNotAllowed);
             }
         }
@@ -571,10 +609,13 @@ impl DomTree {
         if old_child == new_child {
             return Ok(old_child);
         }
-        if matches!(&self.node(new_child)?.kind, NodeKind::Document) {
+        let new_child_kind = &self.node(new_child)?.kind;
+        if matches!(new_child_kind, NodeKind::Document)
+            || (matches!(new_child_kind, NodeKind::DocumentType { .. })
+                && !matches!(parent_kind, NodeKind::Document))
+        {
             return Err(DomError::HierarchyRequest);
         }
-        self.validate_document_insertion(parent, new_child, Some(old_child))?;
 
         let mut ancestor = Some(parent);
         while let Some(candidate) = ancestor {
@@ -589,6 +630,7 @@ impl DomTree {
             .iter()
             .position(|candidate| *candidate == old_child)
             .ok_or(DomError::NotAChild)?;
+        self.validate_document_insertion(parent, new_child, Some(old_child), index)?;
 
         self.remove_child(parent, old_child)?;
         self.insert_child(parent, index, new_child)?;
@@ -600,31 +642,56 @@ impl DomTree {
         parent: NodeId,
         candidate: NodeId,
         replaced: Option<NodeId>,
+        insertion_index: usize,
     ) -> Result<(), DomError> {
         if !matches!(&self.node(parent)?.kind, NodeKind::Document) {
             return Ok(());
         }
 
+        let children = self.children(parent)?;
+        if insertion_index > children.len() {
+            return Err(DomError::IndexOutOfBounds);
+        }
+        let effective_index = children
+            .iter()
+            .take(insertion_index)
+            .filter(|child| **child != candidate && Some(**child) != replaced)
+            .count();
+
+        let remaining: Vec<NodeId> = children
+            .iter()
+            .copied()
+            .filter(|child| *child != candidate && Some(*child) != replaced)
+            .collect();
+        let element_position = remaining
+            .iter()
+            .position(|child| matches!(self.node(*child).map(|node| &node.kind), Ok(NodeKind::Element { .. })));
+        let doctype_position = remaining
+            .iter()
+            .position(|child| matches!(self.node(*child).map(|node| &node.kind), Ok(NodeKind::DocumentType { .. })));
+
         match &self.node(candidate)?.kind {
-            NodeKind::Element { .. } | NodeKind::Comment { .. } => {}
-            _ => return Err(DomError::InvalidDocumentStructure),
-        }
-
-        let candidate_is_element = matches!(&self.node(candidate)?.kind, NodeKind::Element { .. });
-        let mut existing_elements = 0usize;
-        for child in self.children(parent)? {
-            if Some(*child) == replaced || *child == candidate {
-                continue;
+            NodeKind::Comment { .. } => Ok(()),
+            NodeKind::DocumentType { .. } => {
+                if doctype_position.is_some()
+                    || element_position.is_some_and(|position| effective_index > position)
+                {
+                    Err(DomError::InvalidDocumentStructure)
+                } else {
+                    Ok(())
+                }
             }
-            if matches!(&self.node(*child)?.kind, NodeKind::Element { .. }) {
-                existing_elements += 1;
+            NodeKind::Element { .. } => {
+                if element_position.is_some()
+                    || doctype_position.is_some_and(|position| effective_index <= position)
+                {
+                    Err(DomError::InvalidDocumentStructure)
+                } else {
+                    Ok(())
+                }
             }
+            _ => Err(DomError::InvalidDocumentStructure),
         }
-
-        if candidate_is_element && existing_elements > 0 {
-            return Err(DomError::InvalidDocumentStructure);
-        }
-        Ok(())
     }
 
     /// Destroys a detached subtree or removes and destroys an attached subtree.
@@ -698,7 +765,10 @@ impl DomTree {
                             previous_text = Some(child);
                         }
                     }
-                    NodeKind::Document | NodeKind::Element { .. } | NodeKind::Comment { .. } => {
+                    NodeKind::Document
+                    | NodeKind::Element { .. }
+                    | NodeKind::Comment { .. }
+                    | NodeKind::DocumentType { .. } => {
                         previous_text = None;
                     }
                 }
@@ -755,7 +825,7 @@ impl DomTree {
     /// Comment nodes return their own data. The Document node returns None.
     pub fn text_content(&self, id: NodeId) -> Result<Option<String>, DomError> {
         match &self.node(id)?.kind {
-            NodeKind::Document => Ok(None),
+            NodeKind::Document | NodeKind::DocumentType { .. } => Ok(None),
             NodeKind::Text { data } | NodeKind::Comment { data } => Ok(Some(data.clone())),
             NodeKind::Element { .. } => {
                 let mut content = String::new();
@@ -764,7 +834,7 @@ impl DomTree {
                     let node = self.node(descendant)?;
                     match &node.kind {
                         NodeKind::Text { data } => content.push_str(data),
-                        NodeKind::Comment { .. } => {}
+                        NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {}
                         NodeKind::Element { .. } | NodeKind::Document => {
                             pending.extend(node.children.iter().rev().copied());
                         }
