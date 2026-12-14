@@ -348,11 +348,15 @@ mod tests {
         assert_eq!(element_name(&list.children()[1]), Some("li"));
         assert_eq!(
             list.children()[0].children()[0].kind(),
-            &NodeKind::Text { data: "first".to_owned() }
+            &NodeKind::Text {
+                data: "first".to_owned()
+            }
         );
         assert_eq!(
             list.children()[1].children()[0].kind(),
-            &NodeKind::Text { data: "second".to_owned() }
+            &NodeKind::Text {
+                data: "second".to_owned()
+            }
         );
     }
 
@@ -362,7 +366,10 @@ mod tests {
         let list = &document.children()[0];
 
         assert_eq!(list.children().len(), 2);
-        assert_eq!(element_name(&list.children()[0].children()[0]), Some("strong"));
+        assert_eq!(
+            element_name(&list.children()[0].children()[0]),
+            Some("strong")
+        );
         assert_eq!(element_name(&list.children()[1]), Some("li"));
     }
 
