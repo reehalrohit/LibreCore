@@ -73,11 +73,7 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
             }
             Token::Text { data } => {
                 if !data.is_empty() {
-                    append_node(
-                        &mut document,
-                        &mut open_elements,
-                        Node::text(data.clone()),
-                    );
+                    append_node(&mut document, &mut open_elements, Node::text(data.clone()));
                 }
             }
         }
