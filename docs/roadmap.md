@@ -20,6 +20,9 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Limited paragraph auto-closure before selected block-level start tags.
 - [x] Limited list-item auto-closure when a new `li` start tag appears.
 - [x] Limited definition-list item auto-closure when a new `dt` or `dd` start tag appears.
+- [x] Create an implied `html` document element and merge attributes from an explicit `html` start tag.
+- [x] Enforce the initial Document child constraints in owned and arena mutation APIs (comments plus at most one element; no Text or nested Document nodes).
+- [x] Add validated owned-node child replacement and regression coverage for Document replacement.
 - [ ] Standards-oriented HTML tree-construction algorithm and insertion modes.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
