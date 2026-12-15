@@ -582,32 +582,29 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 }
                 '<' => data.push('<'),
                 _ => {
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             },
             CommentState::LessThanSignBang => {
                 if character == '-' {
                     state = CommentState::LessThanSignBangDash;
                 } else {
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             }
             CommentState::LessThanSignBangDash => {
                 if character == '-' {
                     state = CommentState::LessThanSignBangDashDash;
                 } else {
-                    data.push('-');
-                    state = CommentState::Comment;
+                    state = CommentState::EndDash;
                     *cursor -= 1;
                 }
             }
             CommentState::LessThanSignBangDashDash => {
-                if character == '>' {
-                    break;
-                }
-                data.push_str("--");
+                // Both EOF and ordinary input are reconsumed in the comment end
+                // state. That state alone decides whether pending dashes are data.
                 state = CommentState::End;
                 *cursor -= 1;
             }
@@ -3255,7 +3252,7 @@ mod tests {
             tokenize("<!--a<!--b-->c-->"),
             vec![
                 Token::Comment {
-                    data: "a<!----b".to_owned()
+                    data: "a<!--b".to_owned()
                 },
                 Token::Text {
                     data: "c-->".to_owned()
@@ -3271,9 +3268,40 @@ mod tests {
             tokenize("<!--a<!--->"),
             vec![
                 Token::Comment {
-                    data: "a<!---".to_owned()
+                    data: "a<!".to_owned()
                 },
                 Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn comment_less_than_states_reconsume_special_characters_in_the_correct_state() {
+        assert_eq!(
+            tokenize("<!--a<--"),
+            vec![
+                Token::Comment {
+                    data: "a<".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            tokenize("<!--a<!--b-->"),
+            vec![
+                Token::Comment {
+                    data: "a<!--b".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            tokenize("<!--a<!--->"),
+            vec![
+                Token::Comment {
+                    data: "a<!".to_owned()
+                },
+                Token::Eof,
             ]
         );
     }
