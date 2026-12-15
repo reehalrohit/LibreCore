@@ -267,12 +267,16 @@ fn consume_script_data(
                     *cursor += 1;
                 }
             }
-            ScriptDataMode::Escaped => match character {
-                '-' => {
+            ScriptDataMode::Escaped => {
+                if is_script_tag_candidate(characters, *cursor, "<script") {
+                    *cursor += "<script".len();
+                    mode = ScriptDataMode::DoubleEscaped;
+                } else if character == '-' {
                     *cursor += 1;
                     mode = ScriptDataMode::EscapedDash;
+                } else {
+                    *cursor += 1;
                 }
-                _ => *cursor += 1,
             },
             ScriptDataMode::EscapedDash => match character {
                 '-' => {
@@ -295,12 +299,16 @@ fn consume_script_data(
                     mode = ScriptDataMode::Escaped;
                 }
             },
-            ScriptDataMode::DoubleEscaped => match character {
-                '-' => {
+            ScriptDataMode::DoubleEscaped => {
+                if is_script_tag_candidate(characters, *cursor, "</script") {
+                    *cursor += "</script".len();
+                    mode = ScriptDataMode::Escaped;
+                } else if character == '-' {
                     *cursor += 1;
                     mode = ScriptDataMode::DoubleEscapedDash;
+                } else {
+                    *cursor += 1;
                 }
-                _ => *cursor += 1,
             },
             ScriptDataMode::DoubleEscapedDash => match character {
                 '-' => {
@@ -325,19 +333,6 @@ fn consume_script_data(
             },
         }
 
-        // The double-escape markers are recognized only in their corresponding less-than
-        // contexts. Consume the marker as text and change state without ending the script token.
-        if mode == ScriptDataMode::Escaped
-            && is_script_tag_candidate(characters, *cursor, "<script")
-        {
-            *cursor += "<script".len();
-            mode = ScriptDataMode::DoubleEscaped;
-        } else if mode == ScriptDataMode::DoubleEscaped
-            && is_script_tag_candidate(characters, *cursor, "</script")
-        {
-            *cursor += "</script".len();
-            mode = ScriptDataMode::Escaped;
-        }
     }
 
     if text_start < *cursor {
