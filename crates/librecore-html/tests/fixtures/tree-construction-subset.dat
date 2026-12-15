@@ -375,3 +375,19 @@ Line1<br>Line2<br>Line3<br>Line4
 |       "Hello"
 |     <h2>
 |       "World"
+
+#data
+&AMP
+#document
+| <html>
+|   <head>
+|   <body>
+|     "&"
+
+#data
+&AMp;
+#document
+| <html>
+|   <head>
+|   <body>
+|     "&AMp;"
