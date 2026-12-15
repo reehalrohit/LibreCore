@@ -39,6 +39,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
 - [x] Descendant checks, document connectivity checks and previous/next sibling traversal.
 - [x] Element attribute lookup, insertion, update and removal in both the owned and arena-backed trees.
+- [x] Tree-order, case-sensitive `get_element_by_id` lookup in owned and arena-backed DOM trees.
 - [x] Read-only element metadata, Text/Comment character-data access and mutation, subtree text normalization, and basic `text_content()` access.
 - [x] Initial arena-backed node identity and parent-child relationships with stale-handle protection.
 - [x] Whole-tree invariant audit for slot/free-list consistency, parent-child reciprocity, duplicate references and cycles.
