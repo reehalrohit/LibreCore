@@ -365,6 +365,27 @@ impl Node {
         }
     }
 
+    /// Finds the first descendant element whose exact `id` attribute matches.
+    ///
+    /// The search includes this node and visits elements in tree order. ID matching is
+    /// case-sensitive, as required by the DOM API.
+    #[must_use]
+    pub fn get_element_by_id(&self, id: &str) -> Option<&Node> {
+        let mut pending = vec![self];
+        while let Some(node) = pending.pop() {
+            if let NodeKind::Element { attributes, .. } = &node.kind {
+                if attributes
+                    .iter()
+                    .any(|attribute| attribute.name == "id" && attribute.value == id)
+                {
+                    return Some(node);
+                }
+            }
+            pending.extend(node.children.iter().rev());
+        }
+        None
+    }
+
     /// Returns an element attribute by name.
     ///
     /// Attribute names are matched exactly; callers are responsible for normalization.
@@ -900,6 +921,22 @@ mod tests {
             element.text_content(),
             Some("Hello from LibreCore!".to_owned())
         );
+    }
+
+    #[test]
+    fn get_element_by_id_searches_in_tree_order_and_matches_case_sensitively() {
+        let mut document = Node::document();
+        let mut first = Node::element("section", vec![Attribute::new("id", "target")]);
+        let second = Node::element("div", vec![Attribute::new("id", "target")]);
+        first
+            .append_child(Node::element("span", vec![Attribute::new("id", "nested")]))
+            .expect("section accepts nested element");
+        document.append_child(first).expect("document accepts first element");
+        assert_eq!(document.get_element_by_id("target").and_then(|node| node.local_name().ok()), Some("section"));
+        assert_eq!(document.get_element_by_id("nested").and_then(|node| node.local_name().ok()), Some("span"));
+        assert_eq!(document.get_element_by_id("TARGET"), None);
+        assert_eq!(document.get_element_by_id("missing"), None);
+        assert_eq!(second.get_element_by_id("target").and_then(|node| node.local_name().ok()), Some("div"));
     }
 
     #[test]
