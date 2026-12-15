@@ -1967,10 +1967,13 @@ mod tests {
             "<script><!--x--</script>tail",
         ] {
             let tokens = tokenize(input);
-            assert!(tokens.iter().any(|token| matches!(
-                token,
-                Token::EndTag { name } if name == "script"
-            )), "escaped end tag was missed for {input:?}");
+            assert!(
+                tokens.iter().any(|token| matches!(
+                    token,
+                    Token::EndTag { name } if name == "script"
+                )),
+                "escaped end tag was missed for {input:?}"
+            );
             assert_eq!(tokens.last(), Some(&Token::Eof));
         }
     }
@@ -1982,10 +1985,15 @@ mod tests {
             "<script><!--<script>x--</script>y</script>tail",
         ] {
             let tokens = tokenize(input);
-            let script_end_tags = tokens.iter().filter(|token| matches!(
-                token,
-                Token::EndTag { name } if name == "script"
-            )).count();
+            let script_end_tags = tokens
+                .iter()
+                .filter(|token| {
+                    matches!(
+                        token,
+                        Token::EndTag { name } if name == "script"
+                    )
+                })
+                .count();
             assert_eq!(script_end_tags, 1, "wrong script closure for {input:?}");
             assert_eq!(tokens.last(), Some(&Token::Eof));
         }
