@@ -194,9 +194,8 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
         .iter()
         .any(|prefix| ascii_starts_with(public_id, prefix));
     let legacy_system_id = system_id.is_some_and(|identifier| {
-        identifier.eq_ignore_ascii_case(
-            "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd",
-        )
+        identifier
+            .eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")
     });
     let html_401_without_system = system_id.map_or(true, str::is_empty)
         && HTML_401_PREFIXES
@@ -1782,8 +1781,14 @@ mod tests {
             let empty_system = format!("<!doctype html PUBLIC \"{public_id}\" \"\">");
             let present_system = format!("<!doctype html PUBLIC \"{public_id}\" \"legacy.dtd\">");
 
-            assert_eq!(parse_document(&missing_system).unwrap().mode, DocumentMode::Quirks);
-            assert_eq!(parse_document(&empty_system).unwrap().mode, DocumentMode::Quirks);
+            assert_eq!(
+                parse_document(&missing_system).unwrap().mode,
+                DocumentMode::Quirks
+            );
+            assert_eq!(
+                parse_document(&empty_system).unwrap().mode,
+                DocumentMode::Quirks
+            );
             assert_eq!(
                 parse_document(&present_system).unwrap().mode,
                 DocumentMode::LimitedQuirks
