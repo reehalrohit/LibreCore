@@ -27,6 +27,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Normalize CRLF and lone CR to LF and replace null input characters before tokenization.
 - [x] Integrate the complete 2,231-entry named-reference table from the pinned W3C HTML dataset, including multi-code-point values and legacy semicolonless aliases, with longest-match and attribute ambiguity handling.
 - [x] Replace delimiter scanning with explicit comment start, less-than, bang, end, abrupt-close and EOF-recovery states, covered by regression tests.
+- [x] Match WHATWG comment EOF recovery by emitting comment data without flushing pending delimiter dashes from start-dash, end-dash, end or end-bang states.
 - [x] Replace start-tag delimiter scanning with explicit tag-name and attribute states, including quoted/unquoted values, duplicate-attribute handling, delimiter reconsumption and self-closing syntax.
 - [x] Parse end-tag names and ignored attribute tails with explicit quoted/unquoted states so embedded `>` characters do not truncate end tags.
 - [x] Discard incomplete start- and end-tag tokens at EOF, with regression coverage for unfinished tag names and quoted/unquoted attribute tails.
