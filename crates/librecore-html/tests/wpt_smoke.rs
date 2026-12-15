@@ -214,6 +214,43 @@ fn doctype_identifiers_survive_dom_construction() {
 }
 
 #[test]
+fn late_title_and_style_elements_remain_children_of_head() {
+    let tree = parse_to_dom_tree(
+        "<head></head><title>late title</title><style>body { color: red }</style><p>body text</p>",
+    )
+    .expect("head-only elements after </head> parse");
+    tree.validate_invariants()
+        .expect("late head content preserves DOM invariants");
+
+    let html = tree
+        .children(tree.document_node())
+        .expect("Document is valid")[0];
+    let html_children = tree.children(html).expect("html is valid");
+    let head = html_children[0];
+    let body = html_children[1];
+    let head_children = tree.children(head).expect("head is valid");
+    assert_eq!(head_children.len(), 2);
+    assert_eq!(tree.local_name(head_children[0]), Ok("title"));
+    assert_eq!(
+        tree.text_content(head_children[0]),
+        Ok(Some("late title".to_owned()))
+    );
+    assert_eq!(tree.local_name(head_children[1]), Ok("style"));
+    assert_eq!(
+        tree.text_content(head_children[1]),
+        Ok(Some("body { color: red }".to_owned()))
+    );
+
+    let body_children = tree.children(body).expect("body is valid");
+    assert_eq!(body_children.len(), 1);
+    assert_eq!(tree.local_name(body_children[0]), Ok("p"));
+    assert_eq!(
+        tree.text_content(body_children[0]),
+        Ok(Some("body text".to_owned()))
+    );
+}
+
+#[test]
 fn wpt_fixture_parser_output_has_exactly_one_document_element() {
     let tree = parse_to_dom_tree("<html><p>text</p></html>").expect("WPT fixture input parses");
     let document_children = tree
