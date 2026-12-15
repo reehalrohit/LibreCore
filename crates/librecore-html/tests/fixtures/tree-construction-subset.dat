@@ -341,3 +341,12 @@ Line1<br>Line2<br>Line3<br>Line4
 |   <body>
 |     <textarea>
 |       "test</div>test"
+
+#data
+<head><meta></head><link>
+#document
+| <html>
+|   <head>
+|     <meta>
+|     <link>
+|   <body>
