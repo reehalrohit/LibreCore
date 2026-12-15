@@ -2915,12 +2915,15 @@ mod tests {
     }
 
     #[test]
-    fn malformed_markup_declarations_enter_bogus_comment_state() {
+    fn doctype_without_whitespace_is_not_misclassified_as_a_bogus_comment() {
         assert_eq!(
             tokenize("<!doctypefoo><?processing instruction?><![CDATA[raw]]>"),
             vec![
-                Token::Comment {
-                    data: "doctypefoo".to_owned()
+                Token::Doctype {
+                    name: "foo".to_owned(),
+                    public_id: None,
+                    system_id: None,
+                    force_quirks: false,
                 },
                 Token::Comment {
                     data: "?processing instruction?".to_owned()
