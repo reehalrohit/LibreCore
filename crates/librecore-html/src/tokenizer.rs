@@ -277,7 +277,7 @@ fn consume_script_data(
                 } else {
                     *cursor += 1;
                 }
-            },
+            }
             ScriptDataMode::EscapedDash => match character {
                 '-' => {
                     *cursor += 1;
@@ -309,7 +309,7 @@ fn consume_script_data(
                 } else {
                     *cursor += 1;
                 }
-            },
+            }
             ScriptDataMode::DoubleEscapedDash => match character {
                 '-' => {
                     *cursor += 1;
@@ -332,7 +332,6 @@ fn consume_script_data(
                 }
             },
         }
-
     }
 
     if text_start < *cursor {
