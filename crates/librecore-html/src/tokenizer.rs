@@ -511,7 +511,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
 
         if public_id.is_some() {
             skip_whitespace(characters, cursor);
-            if matches!(characters.get(*cursor), Some('\\'' | '"')) {
+            if matches!(characters.get(*cursor), Some('\u{27}' | '"')) {
                 system_id = parse_quoted_doctype_identifier(characters, cursor);
             }
         }
@@ -538,7 +538,7 @@ fn consume_doctype_keyword(characters: &[char], cursor: &mut usize, keyword: &st
 
     let end = *cursor + keyword.chars().count();
     if !characters.get(end).is_some_and(|character| {
-        is_html_whitespace(*character) || matches!(character, '\\'' | '"' | '>')
+        is_html_whitespace(*character) || matches!(character, '\u{27}' | '"' | '>')
     }) {
         return false;
     }
