@@ -1829,7 +1829,9 @@ mod tests {
     fn get_element_by_id_searches_connected_and_detached_subtrees_in_tree_order() {
         let mut tree = DomTree::new();
         let document = tree.document_node();
-        let root = tree.create_element("main", vec![]).expect("root is allocated");
+        let root = tree
+            .create_element("main", vec![])
+            .expect("root is allocated");
         let first = tree
             .create_element("section", vec![Attribute::new("id", "target")])
             .expect("first match is allocated");
@@ -1839,17 +1841,22 @@ mod tests {
         let nested = tree
             .create_element("span", vec![Attribute::new("id", "nested")])
             .expect("nested match is allocated");
-        tree.append_child(document, root).expect("root is connected");
-        tree.append_child(root, first).expect("first match is connected");
-        tree.append_child(root, second).expect("second match is connected");
-        tree.append_child(first, nested).expect("nested match is connected");
+        tree.append_child(document, root)
+            .expect("root is connected");
+        tree.append_child(root, first)
+            .expect("first match is connected");
+        tree.append_child(root, second)
+            .expect("second match is connected");
+        tree.append_child(first, nested)
+            .expect("nested match is connected");
 
         assert_eq!(tree.get_element_by_id(document, "target"), Ok(Some(first)));
         assert_eq!(tree.get_element_by_id(document, "nested"), Ok(Some(nested)));
         assert_eq!(tree.get_element_by_id(document, "TARGET"), Ok(None));
         assert_eq!(tree.get_element_by_id(document, "missing"), Ok(None));
         assert_eq!(tree.get_element_by_id(second, "target"), Ok(Some(second)));
-        tree.validate_invariants().expect("lookup does not mutate the tree");
+        tree.validate_invariants()
+            .expect("lookup does not mutate the tree");
     }
 
     #[test]
