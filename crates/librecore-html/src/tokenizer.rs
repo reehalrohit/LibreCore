@@ -278,6 +278,10 @@ fn consume_script_data(
                     *cursor -= 1;
                     break;
                 }
+                '/' if is_incomplete_special_end_tag_at_eof(characters, *cursor - 1, tag_name) => {
+                    *cursor -= 1;
+                    break;
+                }
                 '!' => {
                     *cursor += 1;
                     mode = ScriptDataMode::EscapeStart;
@@ -342,6 +346,10 @@ fn consume_script_data(
             },
             ScriptDataMode::EscapedLessThanSign => match character {
                 '/' if is_appropriate_special_end_tag(characters, *cursor - 1, tag_name) => {
+                    *cursor -= 1;
+                    break;
+                }
+                '/' if is_incomplete_special_end_tag_at_eof(characters, *cursor - 1, tag_name) => {
                     *cursor -= 1;
                     break;
                 }
@@ -1692,6 +1700,31 @@ mod tests {
                 Token::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn script_data_discards_incomplete_matching_end_tags_at_eof() {
+        for input in ["<script>text</scr", "<script><!--text</scr"] {
+            assert_eq!(
+                tokenize(input),
+                vec![
+                    Token::StartTag {
+                        name: "script".to_owned(),
+                        attributes: vec![],
+                        self_closing: false,
+                    },
+                    Token::Text {
+                        data: if input.contains("<!--") {
+                            "<!--text".to_owned()
+                        } else {
+                            "text".to_owned()
+                        },
+                    },
+                    Token::Eof,
+                ],
+                "input: {input}"
+            );
+        }
     }
 
     #[test]
