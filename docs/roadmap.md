@@ -28,6 +28,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Replace delimiter scanning with explicit comment start, less-than, bang, end, abrupt-close and EOF-recovery states, covered by regression tests.
 - [x] Replace start-tag delimiter scanning with explicit tag-name and attribute states, including quoted/unquoted values, duplicate-attribute handling, delimiter reconsumption and self-closing syntax.
 - [x] Parse end-tag names and ignored attribute tails with explicit quoted/unquoted states so embedded `>` characters do not truncate end tags.
+- [x] Discard incomplete start- and end-tag tokens at EOF, with regression coverage for unfinished tag names and quoted/unquoted attribute tails.
 - [ ] Complete the WHATWG HTML tokenizer state machine, including all script escaped/double-escaped, tag/comment/doctype and character-reference substates.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
 - [x] Limited paragraph auto-closure before selected block-level start tags.
