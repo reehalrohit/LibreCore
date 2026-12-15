@@ -878,7 +878,8 @@ fn skip_until_tag_end(characters: &[char], cursor: &mut usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{tokenize, Attribute, Token};
+    use super::{decode_reference_at, tokenize, Attribute, Token};
+    use crate::named_entities::NAMED_REFERENCES;
 
     #[test]
     fn explicit_character_data_states_preserve_rawtext_and_script_data() {
@@ -1048,6 +1049,19 @@ mod tests {
                 Token::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn every_generated_named_reference_decodes_to_its_standard_value() {
+        assert_eq!(NAMED_REFERENCES.len(), 2_231);
+        for (name, expected) in NAMED_REFERENCES {
+            let input = format!("&{name}");
+            let characters: Vec<char> = input.chars().collect();
+            let (decoded, next) = decode_reference_at(&characters, 0, false)
+                .unwrap_or_else(|| panic!("named reference {name:?} was not recognized"));
+            assert_eq!(&decoded, expected, "wrong value for named reference {name:?}");
+            assert_eq!(next, characters.len(), "partial match for named reference {name:?}");
+        }
     }
 
     #[test]
