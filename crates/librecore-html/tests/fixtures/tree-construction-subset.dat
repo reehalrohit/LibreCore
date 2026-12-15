@@ -391,3 +391,15 @@ Line1<br>Line2<br>Line3<br>Line4
 |   <head>
 |   <body>
 |     "&AMp;"
+
+#data
+<title><meta></title><link><title><meta></title>
+#document
+| <html>
+|   <head>
+|     <title>
+|       "<meta>"
+|     <link>
+|     <title>
+|       "<meta>"
+|   <body>
