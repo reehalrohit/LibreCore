@@ -1593,7 +1593,10 @@ fn is_void_element(name: &str) -> bool {
 mod tests {
     use librecore_dom::{DomTree, Node, NodeId, NodeKind};
 
-    use super::{parse, parse_to_dom_tree, parse_tokens, parse_tokens_to_dom_tree};
+    use super::{
+        parse, parse_document, parse_to_dom_tree, parse_tokens, parse_tokens_to_dom_tree,
+        DocumentMode,
+    };
     use crate::tokenizer::{tokenize, Token};
 
     fn element_name(node: &Node) -> Option<&str> {
