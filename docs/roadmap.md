@@ -15,6 +15,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Experimental token-to-DOM tree builder with basic nesting and regression tests.
 - [x] Limited, semicolon-terminated named and numeric character-reference decoding.
 - [x] Parse and preserve quoted PUBLIC and SYSTEM identifiers on supported DOCTYPE tokens and DOM DocumentType nodes; malformed-doctype force-quirks handling remains pending.
+- [x] Add explicit doctype-name, PUBLIC/SYSTEM identifier, post-identifier and bogus-doctype recovery states; exposing the force-quirks flag and document-mode selection remains pending.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [x] Script-data escaped/double-escaped dash and dash-dash substates with end-marker regression tests; complete tokenizer conformance remains pending.
 - [x] Expand script-data handling with explicit escape-start, escaped-less-than, double-escape-start/end and temporary-buffer states; full WHATWG tokenizer conformance remains pending.
