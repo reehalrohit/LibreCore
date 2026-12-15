@@ -80,7 +80,13 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
         _ => true,
     });
 
-    let Some(Token::Doctype { name, public_id, system_id, force_quirks }) = first_significant else {
+    let Some(Token::Doctype {
+        name,
+        public_id,
+        system_id,
+        force_quirks,
+    }) = first_significant
+    else {
         return DocumentMode::Quirks;
     };
     if *force_quirks || !name.eq_ignore_ascii_case("html") {
