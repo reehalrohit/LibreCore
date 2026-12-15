@@ -748,6 +748,9 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::EndTag { name } if is_head_element(name) => {
                     close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    if !open_elements.contains(&head) {
+                        mode = InsertionMode::AfterHead;
+                    }
                 }
                 Token::EndTag { .. } => {}
                 Token::Eof => {
@@ -774,6 +777,33 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     name, attributes, ..
                 } if name == "html" => {
                     merge_dom_attributes(&mut tree, html, attributes)?;
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if is_head_element(name) => {
+                    // The "after head" rules temporarily put the existing head element back on
+                    // the stack and process head-only tokens there. Void elements are inserted
+                    // immediately; other supported head elements stay open while their text is
+                    // tokenized, then the temporary head stack entry is removed.
+                    open_elements.push(head);
+                    insert_body_element(
+                        &mut tree,
+                        document,
+                        &mut open_elements,
+                        name,
+                        attributes,
+                    )?;
+                    if is_void_element(name) {
+                        open_elements.pop();
+                    } else {
+                        let head_child = open_elements
+                            .last()
+                            .copied()
+                            .ok_or(DomError::HierarchyRequest)?;
+                        tree.append_child(head, head_child)?;
+                        open_elements.remove(open_elements.len() - 2);
+                        mode = InsertionMode::InHead;
+                    }
                 }
                 Token::StartTag {
                     name, attributes, ..
