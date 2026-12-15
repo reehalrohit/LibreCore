@@ -496,9 +496,9 @@ fn consume_special_text(
 }
 
 /// Detects an unfinished matching end-tag token at EOF.
-////
-//// In RCDATA and RAWTEXT, once an end-tag name begins with the appropriate element
-//// name, EOF abandons the pending token rather than emitting its consumed characters.
+///
+/// In RCDATA and RAWTEXT, once an end-tag name begins with the appropriate element
+/// name, EOF abandons the pending token rather than emitting its consumed characters.
 fn is_incomplete_special_end_tag_at_eof(
     characters: &[char],
     cursor: usize,
