@@ -352,8 +352,8 @@ fn wpt_fixture_paragraph_end_tag_after_hr_reconstructs_a_paragraph() {
 
 #[test]
 fn wpt_doctype_without_whitespace_before_name_is_parsed_as_doctype() {
-    let parsed = parse_document("<!DOCTYPEhtml>Hello")
-        .expect("WPT missing-whitespace doctype case parses");
+    let parsed =
+        parse_document("<!DOCTYPEhtml>Hello").expect("WPT missing-whitespace doctype case parses");
     assert_eq!(parsed.mode, DocumentMode::NoQuirks);
     parsed
         .tree
@@ -370,10 +370,7 @@ fn wpt_doctype_without_whitespace_before_name_is_parsed_as_doctype() {
     ));
     let html = document_children[1];
     let body = parsed.tree.children(html).expect("html is valid")[1];
-    assert_eq!(
-        parsed.tree.text_content(body),
-        Ok(Some("Hello".to_owned()))
-    );
+    assert_eq!(parsed.tree.text_content(body), Ok(Some("Hello".to_owned())));
 }
 
 #[test]
