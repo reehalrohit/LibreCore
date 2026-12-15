@@ -660,52 +660,274 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     Token::Comment { data }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DoctypeState {
+    BeforeName,
+    Name,
+    AfterName,
+    AfterPublicKeyword,
+    BeforePublicIdentifier,
+    PublicIdentifierDoubleQuoted,
+    PublicIdentifierSingleQuoted,
+    AfterPublicIdentifier,
+    BetweenPublicAndSystemIdentifiers,
+    AfterSystemKeyword,
+    BeforeSystemIdentifier,
+    SystemIdentifierDoubleQuoted,
+    SystemIdentifierSingleQuoted,
+    AfterSystemIdentifier,
+    BogusDoctype,
+}
+
+/// Parses the supported doctype token using explicit identifier and recovery states.
+///
+/// The public token currently has no force-quirks field, so malformed declarations are
+/// consumed safely but their document-mode signal is not yet exposed to tree construction.
 fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += "<!doctype".len();
-    skip_whitespace(characters, cursor);
-    let start = *cursor;
-
-    while *cursor < characters.len()
-        && !is_html_whitespace(characters[*cursor])
-        && characters[*cursor] != '>'
-    {
-        *cursor += 1;
-    }
-
-    let name = characters[start..*cursor]
-        .iter()
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let had_whitespace_after_name = *cursor > start
-        && characters
-            .get(*cursor)
-            .is_some_and(|character| is_html_whitespace(*character));
-    skip_whitespace(characters, cursor);
-
+    let mut name = String::new();
     let mut public_id = None;
     let mut system_id = None;
-    if had_whitespace_after_name && consume_doctype_keyword(characters, cursor, "public") {
-        skip_whitespace(characters, cursor);
-        public_id = parse_quoted_doctype_identifier(characters, cursor);
+    let mut identifier = String::new();
+    let mut state = DoctypeState::BeforeName;
 
-        if public_id.is_some() {
-            skip_whitespace(characters, cursor);
-            if matches!(characters.get(*cursor), Some('\u{27}' | '"')) {
-                system_id = parse_quoted_doctype_identifier(characters, cursor);
+    while let Some(character) = characters.get(*cursor).copied() {
+        match state {
+            DoctypeState::BeforeName => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => {
+                    name.push(character.to_ascii_lowercase());
+                    *cursor += 1;
+                    state = DoctypeState::Name;
+                }
+            },
+            DoctypeState::Name => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = DoctypeState::AfterName;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => {
+                    name.push(character.to_ascii_lowercase());
+                    *cursor += 1;
+                }
+            },
+            DoctypeState::AfterName => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                value if starts_with_ascii_case_insensitive(characters, *cursor, "public")
+                    && doctype_keyword_has_boundary(characters, *cursor, "public") =>
+                {
+                    *cursor += "public".len();
+                    state = DoctypeState::AfterPublicKeyword;
+                }
+                value if starts_with_ascii_case_insensitive(characters, *cursor, "system")
+                    && doctype_keyword_has_boundary(characters, *cursor, "system") =>
+                {
+                    *cursor += "system".len();
+                    state = DoctypeState::AfterSystemKeyword;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::AfterPublicKeyword => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = DoctypeState::BeforePublicIdentifier;
+                }
+                '"' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::PublicIdentifierDoubleQuoted;
+                }
+                '\'' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::PublicIdentifierSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::BeforePublicIdentifier => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '"' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::PublicIdentifierDoubleQuoted;
+                }
+                '\'' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::PublicIdentifierSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::PublicIdentifierDoubleQuoted => {
+                if character == '"' {
+                    public_id = Some(std::mem::take(&mut identifier));
+                    *cursor += 1;
+                    state = DoctypeState::AfterPublicIdentifier;
+                } else {
+                    identifier.push(character);
+                    *cursor += 1;
+                }
+            }
+            DoctypeState::PublicIdentifierSingleQuoted => {
+                if character == '\'' {
+                    public_id = Some(std::mem::take(&mut identifier));
+                    *cursor += 1;
+                    state = DoctypeState::AfterPublicIdentifier;
+                } else {
+                    identifier.push(character);
+                    *cursor += 1;
+                }
+            }
+            DoctypeState::AfterPublicIdentifier => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = DoctypeState::BetweenPublicAndSystemIdentifiers;
+                }
+                '"' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierDoubleQuoted;
+                }
+                '\'' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::BetweenPublicAndSystemIdentifiers => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '"' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierDoubleQuoted;
+                }
+                '\'' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::AfterSystemKeyword => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = DoctypeState::BeforeSystemIdentifier;
+                }
+                '"' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierDoubleQuoted;
+                }
+                '\'' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::BeforeSystemIdentifier => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '"' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierDoubleQuoted;
+                }
+                '\'' => {
+                    identifier.clear();
+                    *cursor += 1;
+                    state = DoctypeState::SystemIdentifierSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::SystemIdentifierDoubleQuoted => {
+                if character == '"' {
+                    system_id = Some(std::mem::take(&mut identifier));
+                    *cursor += 1;
+                    state = DoctypeState::AfterSystemIdentifier;
+                } else {
+                    identifier.push(character);
+                    *cursor += 1;
+                }
+            }
+            DoctypeState::SystemIdentifierSingleQuoted => {
+                if character == '\'' {
+                    system_id = Some(std::mem::take(&mut identifier));
+                    *cursor += 1;
+                    state = DoctypeState::AfterSystemIdentifier;
+                } else {
+                    identifier.push(character);
+                    *cursor += 1;
+                }
+            }
+            DoctypeState::AfterSystemIdentifier => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = DoctypeState::BogusDoctype,
+            },
+            DoctypeState::BogusDoctype => {
+                *cursor += 1;
+                if character == '>' {
+                    break;
+                }
             }
         }
-    } else if had_whitespace_after_name && consume_doctype_keyword(characters, cursor, "system") {
-        skip_whitespace(characters, cursor);
-        system_id = parse_quoted_doctype_identifier(characters, cursor);
     }
 
-    skip_until_tag_end(characters, cursor);
     Token::Doctype {
         name,
         public_id,
         system_id,
     }
 }
+
+fn doctype_keyword_has_boundary(characters: &[char], cursor: usize, keyword: &str) -> bool {
+    characters
+        .get(cursor + keyword.len())
+        .is_some_and(|character| {
+            is_html_whitespace(*character) || matches!(character, '\'' | '"' | '>')
+        })
+}
+
 
 /// Consumes a doctype keyword only when it is followed by a delimiter, not a name suffix.
 fn consume_doctype_keyword(characters: &[char], cursor: &mut usize, keyword: &str) -> bool {
@@ -2745,6 +2967,58 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: Some("-public-only".to_owned()),
                     system_id: None,
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn doctype_identifiers_preserve_embedded_greater_than_and_ignore_malformed_tail() {
+        assert_eq!(
+            tokenize("<!doctype html PUBLIC 'pub>lic' 'sys>tem' trailing junk><p>x</p>"),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: Some("pub>lic".to_owned()),
+                    system_id: Some("sys>tem".to_owned()),
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "x".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn malformed_doctype_tail_is_consumed_as_bogus_doctype_until_terminator() {
+        assert_eq!(
+            tokenize("<!doctype html PUBLIC invalid><p>after</p>"),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: None,
+                    system_id: None,
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
                 },
                 Token::Eof
             ]
