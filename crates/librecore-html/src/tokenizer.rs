@@ -1166,21 +1166,9 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
 
     loop {
         let Some(character) = characters.get(*cursor).copied() else {
-            if !attribute_name.is_empty() {
-                push_tag_attribute(
-                    &mut attributes,
-                    &attribute_name,
-                    attribute_has_value.then(|| attribute_value.clone()),
-                );
-            }
-            if name.is_empty() {
-                return None;
-            }
-            return Some(Token::StartTag {
-                name,
-                attributes,
-                self_closing: false,
-            });
+            // EOF in any tag-construction state emits EOF, not a partially built tag token.
+            // Discard the temporary tag and its attributes.
+            return None;
         };
 
         match state {
@@ -1897,7 +1885,7 @@ mod tests {
     }
 
     #[test]
-    fn unterminated_comment_and_attribute_preserve_consumed_data() {
+    fn eof_discards_incomplete_start_tags_but_preserves_unterminated_comments() {
         assert_eq!(
             tokenize("<!--partial"),
             vec![
@@ -1907,20 +1895,13 @@ mod tests {
                 Token::Eof
             ]
         );
-        assert_eq!(
-            tokenize("<p title='unfinished"),
-            vec![
-                Token::StartTag {
-                    name: "p".to_owned(),
-                    attributes: vec![Attribute {
-                        name: "title".to_owned(),
-                        value: Some("unfinished".to_owned())
-                    }],
-                    self_closing: false
-                },
-                Token::Eof
-            ]
-        );
+        for input in ["<p", "<p title", "<p title='unfinished", "<p title=value"] {
+            assert_eq!(
+                tokenize(input),
+                vec![Token::Eof],
+                "incomplete start tag must be discarded at EOF: {input:?}"
+            );
+        }
     }
 
     #[test]
