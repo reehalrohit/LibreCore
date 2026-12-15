@@ -1723,6 +1723,38 @@ mod tests {
     }
 
     #[test]
+    fn script_double_escape_end_marker_is_recognized_after_dash_dash() {
+        assert_eq!(
+            tokenize("<script><!--<script>inner--</script>still</script><p>after</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!--<script>inner--</script>still".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
     fn keeps_markup_and_character_references_inside_style_content_literal() {
         assert_eq!(
             tokenize("<style>.a::before { content: '<b>&amp;'; }</style>"),
