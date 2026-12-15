@@ -1534,7 +1534,9 @@ mod tests {
     #[test]
     fn replaces_numeric_references_whose_values_overflow_u32() {
         assert_eq!(
-            tokenize("large decimal &#999999999999999999999999999; and hex &#xFFFFFFFFFFFFFFFFFFFF;"),
+            tokenize(
+                "large decimal &#999999999999999999999999999; and hex &#xFFFFFFFFFFFFFFFFFFFF;"
+            ),
             vec![
                 Token::Text {
                     data: "large decimal \u{fffd} and hex \u{fffd}".to_owned()
