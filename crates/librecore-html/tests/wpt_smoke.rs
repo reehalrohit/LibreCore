@@ -169,6 +169,7 @@ fn wpt_fixture_doctype_token_is_retained_by_tokenizer() {
                 name: "html".to_owned(),
                 public_id: None,
                 system_id: None,
+                force_quirks: false,
             },
             Token::Eof
         ]
