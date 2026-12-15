@@ -2065,7 +2065,9 @@ mod tests {
             tokenize("<!DoCtYpE html>"),
             vec![
                 Token::Doctype {
-                    name: "html".to_owned()
+                    name: "html".to_owned(),
+                    public_id: None,
+                    system_id: None,
                 },
                 Token::Eof
             ]
