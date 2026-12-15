@@ -830,6 +830,7 @@ fn decode_reference_at(
         ("gt", '>', true),
         ("quot", '"', true),
         ("nbsp", '\u{00a0}', true),
+        ("AMP", '&', true),
     ];
 
     for &(name, value, legacy_without_semicolon) in NAMED_REFERENCES {
@@ -1569,6 +1570,33 @@ mod tests {
                     self_closing: false,
                 },
                 Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_case_sensitive_legacy_uppercase_amp_reference() {
+        assert_eq!(
+            tokenize("&AMP &AMp;"),
+            vec![
+                Token::Text {
+                    data: "& &AMp;".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+        assert_eq!(
+            tokenize("<a title='&AMPx &AMP='>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("&AMPx &AMP=".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::Eof
             ]
         );
     }
