@@ -120,12 +120,13 @@ pub fn tokenize(input: &str) -> Vec<Token> {
                     tokens.push(parse_end_tag(&characters, &mut cursor));
                 } else if is_start_tag_start(&characters, cursor) {
                     if let Some(token) = parse_start_tag(&characters, &mut cursor) {
+                        // The self-closing flag on non-void HTML elements is not
+                        // honored by the tree builder. Special text elements therefore still
+                        // switch tokenizer state for source such as <script/> and <title/>.
                         let transition = match &token {
-                            Token::StartTag {
-                                name,
-                                self_closing: false,
-                                ..
-                            } => special_state_for_tag(name).map(|next| (next, name.clone())),
+                            Token::StartTag { name, .. } => {
+                                special_state_for_tag(name).map(|next| (next, name.clone()))
+                            }
                             _ => None,
                         };
                         tokens.push(token);
@@ -1636,6 +1637,38 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "xmp".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn self_closing_syntax_does_not_suppress_special_element_tokenizer_states() {
+        assert_eq!(
+            tokenize("<script/>if (a < b) run()</script><title/>A &amp; B</title>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: true,
+                },
+                Token::Text {
+                    data: "if (a < b) run()".to_owned(),
+                },
+                Token::EndTag {
+                    name: "script".to_owned(),
+                },
+                Token::StartTag {
+                    name: "title".to_owned(),
+                    attributes: vec![],
+                    self_closing: true,
+                },
+                Token::Text {
+                    data: "A & B".to_owned(),
+                },
+                Token::EndTag {
+                    name: "title".to_owned(),
                 },
                 Token::Eof,
             ]
