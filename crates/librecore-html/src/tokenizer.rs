@@ -478,7 +478,7 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 '>' => {
                     closed = true;
                     break;
-                },
+                }
                 _ => {
                     data.push(character);
                     state = CommentState::Comment;
@@ -489,7 +489,7 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 '>' => {
                     closed = true;
                     break;
-                },
+                }
                 _ => {
                     data.push('-');
                     data.push(character);
@@ -553,7 +553,7 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 '>' => {
                     closed = true;
                     break;
-                },
+                }
                 '!' => state = CommentState::EndBang,
                 '-' => data.push('-'),
                 _ => {
@@ -570,7 +570,7 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 '>' => {
                     closed = true;
                     break;
-                },
+                }
                 _ => {
                     data.push_str("--!");
                     data.push(character);
