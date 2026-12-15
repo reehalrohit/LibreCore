@@ -450,17 +450,6 @@ fn consume_script_data(
     }
 }
 
-/// Matches a script marker followed by a delimiter allowed by the script-data states.
-fn is_script_tag_candidate(characters: &[char], cursor: usize, marker: &str) -> bool {
-    if !starts_with_ascii_case_insensitive(characters, cursor, marker) {
-        return false;
-    }
-    let name_end = cursor + marker.chars().count();
-    characters
-        .get(name_end)
-        .is_some_and(|character| is_html_whitespace(*character) || matches!(character, '/' | '>'))
-}
-
 /// Consumes special element text up to its matching end-tag candidate.
 ///
 /// This scanner is bounded and still does not implement the full WHATWG tokenizer state graph.
@@ -2080,6 +2069,54 @@ mod tests {
             assert_eq!(script_end_tags, 1, "wrong script closure for {input:?}");
             assert_eq!(tokens.last(), Some(&Token::Eof));
         }
+    }
+
+    #[test]
+    fn script_double_escape_temporary_buffer_requires_the_exact_tag_name() {
+        assert_eq!(
+            tokenize("<script><!--<scriptx>inner</script>tail"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!--<scriptx>inner".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::Text {
+                    data: "tail".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn script_double_escape_temporary_buffer_matches_ascii_case_insensitively() {
+        assert_eq!(
+            tokenize("<SCRIPT><!--<ScRiPt>inner</sCrIpT>still</SCRIPT>tail"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!--<ScRiPt>inner</sCrIpT>still".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::Text {
+                    data: "tail".to_owned()
+                },
+                Token::Eof
+            ]
+        );
     }
 
     #[test]
