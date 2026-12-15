@@ -729,7 +729,7 @@ fn decode_character_references(input: &str, in_attribute: bool) -> String {
 
         if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor, in_attribute)
         {
-            output.push(decoded);
+            output.push_str(&decoded);
             cursor = next_cursor;
         } else {
             output.push('&');
@@ -744,15 +744,33 @@ fn decode_reference_at(
     characters: &[char],
     ampersand: usize,
     in_attribute: bool,
-) -> Option<(char, usize)> {
+ ) -> Option<(String, usize)> {
     let next = ampersand + 1;
     if characters.get(next) == Some(&'#') {
         return decode_numeric_reference(characters, ampersand);
     }
 
-    // A curated, single-code-point subset of named references. Multi-code-point entries and
-    // the complete WHATWG entity table are intentionally not represented by this table.
-    // Entries without semicolons are the legacy names that have special attribute ambiguity rules.
+    // A small set of standard multi-code-point references is kept separately because their
+    // replacement strings contain more than one Unicode scalar value.
+    const MULTI_CODEPOINT_REFERENCES: &[(&str, &str)] = &[
+        ("NotEqualTilde;", "\u{2242}\u{0338}"),
+        ("ThickSpace;", "\u{205f}\u{200a}"),
+        ("fjlig;", "fj"),
+        ("nparsl;", "\u{2afd}\u{20e5}"),
+        ("acE;", "\u{223e}\u{0333}"),
+    ];
+    for &(name, value) in MULTI_CODEPOINT_REFERENCES {
+        let end = next + name.chars().count();
+        if characters
+            .get(next..end)
+            .is_some_and(|candidate| candidate.iter().copied().eq(name.chars()))
+        {
+            return Some((value.to_owned(), end));
+        }
+    }
+
+    // A curated, single-code-point subset of named references. The complete WHATWG entity
+    // table is still absent. Entries without semicolons are legacy names with attribute rules.
     const NAMED_REFERENCES: &[(&str, char, bool)] = &[
         ("amp;", '&', false),
         ("lt;", '<', false),
@@ -847,14 +865,14 @@ fn decode_reference_at(
             {
                 continue;
             }
-            return Some((value, end));
+            return Some((value.to_string(), end));
         }
     }
 
     None
 }
 
-fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(char, usize)> {
+fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(String, usize)> {
     let mut cursor = ampersand + 2;
     let radix = if matches!(characters.get(cursor), Some('x' | 'X')) {
         cursor += 1;
@@ -894,7 +912,9 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
         cursor
     };
     Some((
-        code_point.map_or('\u{fffd}', decode_numeric_code_point),
+        code_point
+            .map_or('\u{fffd}', decode_numeric_code_point)
+            .to_string(),
         next_cursor,
     ))
 }
@@ -1570,6 +1590,33 @@ mod tests {
                     self_closing: false,
                 },
                 Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_selected_multi_code_point_named_references() {
+        assert_eq!(
+            tokenize("&NotEqualTilde; &ThickSpace; &fjlig; &nparsl; &acE;"),
+            vec![
+                Token::Text {
+                    data: "\u{2242}\u{0338} \u{205f}\u{200a} fj \u{2afd}\u{20e5} \u{223e}\u{0333}".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+        assert_eq!(
+            tokenize("<a title='&NotEqualTilde;&fjlig;'>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "title".to_owned(),
+                        value: Some("\u{2242}\u{0338}fj".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::Eof
             ]
         );
     }
