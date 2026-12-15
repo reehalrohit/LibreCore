@@ -725,13 +725,13 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                     *cursor += 1;
                     break;
                 }
-                value if starts_with_ascii_case_insensitive(characters, *cursor, "public")
+                _ if starts_with_ascii_case_insensitive(characters, *cursor, "public")
                     && doctype_keyword_has_boundary(characters, *cursor, "public") =>
                 {
                     *cursor += "public".len();
                     state = DoctypeState::AfterPublicKeyword;
                 }
-                value if starts_with_ascii_case_insensitive(characters, *cursor, "system")
+                _ if starts_with_ascii_case_insensitive(characters, *cursor, "system")
                     && doctype_keyword_has_boundary(characters, *cursor, "system") =>
                 {
                     *cursor += "system".len();
@@ -928,42 +928,6 @@ fn doctype_keyword_has_boundary(characters: &[char], cursor: usize, keyword: &st
         })
 }
 
-
-/// Consumes a doctype keyword only when it is followed by a delimiter, not a name suffix.
-fn consume_doctype_keyword(characters: &[char], cursor: &mut usize, keyword: &str) -> bool {
-    if !starts_with_ascii_case_insensitive(characters, *cursor, keyword) {
-        return false;
-    }
-
-    let end = *cursor + keyword.chars().count();
-    if !characters.get(end).is_some_and(|character| {
-        is_html_whitespace(*character) || matches!(character, '\u{27}' | '"' | '>')
-    }) {
-        return false;
-    }
-
-    *cursor = end;
-    true
-}
-
-/// Reads one quoted doctype identifier, preserving its contents exactly.
-fn parse_quoted_doctype_identifier(characters: &[char], cursor: &mut usize) -> Option<String> {
-    let quote = match characters.get(*cursor).copied() {
-        Some(quote @ ('\u{27}' | '"')) => quote,
-        _ => return None,
-    };
-    *cursor += 1;
-    let start = *cursor;
-    while *cursor < characters.len() && characters[*cursor] != quote {
-        *cursor += 1;
-    }
-
-    let identifier = characters[start..*cursor].iter().collect();
-    if *cursor < characters.len() {
-        *cursor += 1;
-    }
-    Some(identifier)
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EndTagState {
