@@ -3408,4 +3408,40 @@ mod tests {
             ]
         );
     }
+    #[test]
+    fn script_data_eof_preserves_delimiters_across_escape_substates() {
+        let cases = [
+            "<!--",
+            "<!---",
+            "<!----",
+            "<!--<",
+            "<!--<s",
+            "<!--<script ",
+            "<!--<script-",
+            "<!--<script>-",
+            "<!--<script>--",
+            "<!--<script><",
+            "<!--<script></",
+        ];
+
+        for data in cases {
+            let input = format!("<script>{data}");
+            assert_eq!(
+                tokenize(&input),
+                vec![
+                    Token::StartTag {
+                        name: "script".to_owned(),
+                        attributes: vec![],
+                        self_closing: false,
+                    },
+                    Token::Text {
+                        data: data.to_owned(),
+                    },
+                    Token::Eof,
+                ],
+                "script-data EOF must preserve consumed delimiters for {data:?}"
+            );
+        }
+    }
+
 }
