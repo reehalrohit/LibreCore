@@ -764,136 +764,321 @@ fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
     Token::EndTag { name }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TagState {
+    TagName,
+    BeforeAttributeName,
+    AttributeName,
+    AfterAttributeName,
+    BeforeAttributeValue,
+    AttributeValueDoubleQuoted,
+    AttributeValueSingleQuoted,
+    AttributeValueUnquoted,
+    AfterAttributeValueQuoted,
+    SelfClosingStartTag,
+}
+
+/// Runs the tag-name and attribute states for a start-tag token.
+///
+/// Parse errors are recovered by reconsuming the current character in the appropriate
+/// state. The public token model intentionally keeps the first duplicate attribute.
 fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
     *cursor += 1;
-    let name_start = *cursor;
-
-    while *cursor < characters.len() && is_tag_name_character(characters[*cursor]) {
-        *cursor += 1;
-    }
-
-    if name_start == *cursor {
-        return None;
-    }
-
-    let name = characters[name_start..*cursor]
-        .iter()
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let mut name = String::new();
     let mut attributes = Vec::new();
+    let mut attribute_name = String::new();
+    let mut attribute_value = String::new();
+    let mut attribute_has_value = false;
+    let mut self_closing = false;
+    let mut state = TagState::TagName;
 
     loop {
-        // Before attribute name.
-        skip_whitespace(characters, cursor);
-
-        match characters.get(*cursor) {
-            Some('>') => {
-                *cursor += 1;
-                return Some(Token::StartTag {
-                    name,
-                    attributes,
-                    self_closing: false,
-                });
+        let Some(character) = characters.get(*cursor).copied() else {
+            if !attribute_name.is_empty() {
+                push_tag_attribute(
+                    &mut attributes,
+                    &attribute_name,
+                    attribute_has_value.then(|| attribute_value.clone()),
+                );
             }
-            Some('/') => {
-                // A solidus is only a self-closing marker when immediately followed by '>'.
-                // Otherwise it is a parse error and the next character is reconsumed here.
-                *cursor += 1;
-                if characters.get(*cursor) == Some(&'>') {
+            if name.is_empty() {
+                return None;
+            }
+            return Some(Token::StartTag {
+                name,
+                attributes,
+                self_closing: false,
+            });
+        };
+
+        match state {
+            TagState::TagName => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = TagState::BeforeAttributeName;
+                }
+                '/' => {
+                    *cursor += 1;
+                    state = TagState::SelfClosingStartTag;
+                }
+                '>' => {
                     *cursor += 1;
                     return Some(Token::StartTag {
                         name,
                         attributes,
-                        self_closing: true,
+                        self_closing: false,
                     });
                 }
-                continue;
+                _ => {
+                    name.push(character.to_ascii_lowercase());
+                    *cursor += 1;
+                }
+            },
+            TagState::BeforeAttributeName => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '/' => {
+                    *cursor += 1;
+                    state = TagState::SelfClosingStartTag;
+                }
+                '>' => {
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: false,
+                    });
+                }
+                _ => {
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
+                    if character == '=' {
+                        attribute_name.push('=');
+                        *cursor += 1;
+                    }
+                    state = TagState::AttributeName;
+                }
+            },
+            TagState::AttributeName => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = TagState::AfterAttributeName;
+                }
+                '/' => {
+                    *cursor += 1;
+                    state = TagState::SelfClosingStartTag;
+                }
+                '=' => {
+                    *cursor += 1;
+                    attribute_has_value = true;
+                    state = TagState::BeforeAttributeValue;
+                }
+                '>' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        attribute_has_value.then(|| attribute_value.clone()),
+                    );
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: false,
+                    });
+                }
+                _ => {
+                    attribute_name.push(character.to_ascii_lowercase());
+                    *cursor += 1;
+                }
+            },
+            TagState::AfterAttributeName => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '/' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        attribute_has_value.then(|| attribute_value.clone()),
+                    );
+                    *cursor += 1;
+                    state = TagState::SelfClosingStartTag;
+                }
+                '=' => {
+                    *cursor += 1;
+                    attribute_has_value = true;
+                    state = TagState::BeforeAttributeValue;
+                }
+                '>' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        attribute_has_value.then(|| attribute_value.clone()),
+                    );
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: false,
+                    });
+                }
+                _ => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        attribute_has_value.then(|| attribute_value.clone()),
+                    );
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
+                    state = TagState::BeforeAttributeName;
+                }
+            },
+            TagState::BeforeAttributeValue => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '"' => {
+                    *cursor += 1;
+                    state = TagState::AttributeValueDoubleQuoted;
+                }
+                '\'' => {
+                    *cursor += 1;
+                    state = TagState::AttributeValueSingleQuoted;
+                }
+                '>' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(String::new()),
+                    );
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: false,
+                    });
+                }
+                _ => state = TagState::AttributeValueUnquoted,
+            },
+            TagState::AttributeValueDoubleQuoted => {
+                if character == '"' {
+                    *cursor += 1;
+                    state = TagState::AfterAttributeValueQuoted;
+                } else {
+                    attribute_value.push(character);
+                    *cursor += 1;
+                }
             }
-            None => {
-                return Some(Token::StartTag {
-                    name,
-                    attributes,
-                    self_closing: false,
-                });
+            TagState::AttributeValueSingleQuoted => {
+                if character == '\'' {
+                    *cursor += 1;
+                    state = TagState::AfterAttributeValueQuoted;
+                } else {
+                    attribute_value.push(character);
+                    *cursor += 1;
+                }
             }
-            _ => {}
-        }
-
-        // Attribute name. A leading '=' is retained as part of the name after a parse error;
-        // subsequent '=' characters delimit the attribute value.
-        let attribute_start = *cursor;
-        if characters.get(*cursor) == Some(&'=') {
-            *cursor += 1;
-        }
-        while *cursor < characters.len()
-            && !is_html_whitespace(characters[*cursor])
-            && !matches!(characters[*cursor], '/' | '>' | '=')
-        {
-            *cursor += 1;
-        }
-
-        if attribute_start == *cursor {
-            // Defensive progress for malformed input; normal transitions consume at least one
-            // character above.
-            *cursor += 1;
-            continue;
-        }
-
-        let attribute_name = characters[attribute_start..*cursor]
-            .iter()
-            .collect::<String>()
-            .to_ascii_lowercase();
-
-        skip_whitespace(characters, cursor);
-        let value = if characters.get(*cursor) == Some(&'=') {
-            *cursor += 1;
-            skip_whitespace(characters, cursor);
-            Some(parse_attribute_value(characters, cursor))
-        } else {
-            None
-        };
-
-        // HTML tokenization keeps the first occurrence of a duplicate attribute name.
-        // Names are normalized before comparison, so ASCII case variants are duplicates too.
-        if !attributes
-            .iter()
-            .any(|attribute: &Attribute| attribute.name == attribute_name)
-        {
-            attributes.push(Attribute {
-                name: attribute_name,
-                value,
-            });
+            TagState::AttributeValueUnquoted => match character {
+                value if is_html_whitespace(value) => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(decode_character_references(&attribute_value, true)),
+                    );
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
+                    *cursor += 1;
+                    state = TagState::BeforeAttributeName;
+                }
+                '>' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(decode_character_references(&attribute_value, true)),
+                    );
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: false,
+                    });
+                }
+                _ => {
+                    attribute_value.push(character);
+                    *cursor += 1;
+                }
+            },
+            TagState::AfterAttributeValueQuoted => match character {
+                value if is_html_whitespace(value) => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(decode_character_references(&attribute_value, true)),
+                    );
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
+                    *cursor += 1;
+                    state = TagState::BeforeAttributeName;
+                }
+                '/' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(decode_character_references(&attribute_value, true)),
+                    );
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
+                    *cursor += 1;
+                    state = TagState::SelfClosingStartTag;
+                }
+                '>' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(decode_character_references(&attribute_value, true)),
+                    );
+                    *cursor += 1;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing: false,
+                    });
+                }
+                _ => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        Some(decode_character_references(&attribute_value, true)),
+                    );
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
+                    state = TagState::BeforeAttributeName;
+                }
+            },
+            TagState::SelfClosingStartTag => {
+                if character == '>' {
+                    *cursor += 1;
+                    self_closing = true;
+                    return Some(Token::StartTag {
+                        name,
+                        attributes,
+                        self_closing,
+                    });
+                }
+                state = TagState::BeforeAttributeName;
+            }
         }
     }
 }
 
-fn parse_attribute_value(characters: &[char], cursor: &mut usize) -> String {
-    let raw_value: String = match characters.get(*cursor).copied() {
-        Some(quote @ ('\'' | '"')) => {
-            *cursor += 1;
-            let start = *cursor;
-            while *cursor < characters.len() && characters[*cursor] != quote {
-                *cursor += 1;
-            }
-            let value: String = characters[start..*cursor].iter().collect();
-            if *cursor < characters.len() {
-                *cursor += 1;
-            }
-            value
-        }
-        _ => {
-            let start = *cursor;
-            while *cursor < characters.len()
-                && !is_html_whitespace(characters[*cursor])
-                && characters[*cursor] != '>'
-            {
-                *cursor += 1;
-            }
-            characters[start..*cursor].iter().collect()
-        }
-    };
-
-    decode_character_references(&raw_value, true)
+fn push_tag_attribute(attributes: &mut Vec<Attribute>, name: &str, value: Option<String>) {
+    if !attributes.iter().any(|attribute| attribute.name == name) {
+        attributes.push(Attribute {
+            name: name.to_owned(),
+            value: value.map(|raw| decode_character_references(&raw, true)),
+        });
+    }
 }
 
 fn decode_character_references(input: &str, in_attribute: bool) -> String {
