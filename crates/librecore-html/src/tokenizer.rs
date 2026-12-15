@@ -3416,12 +3416,15 @@ mod tests {
             "<!----",
             "<!--<",
             "<!--<s",
+            "<!--<script",
+            "<!--<script/",
             "<!--<script ",
             "<!--<script-",
             "<!--<script>-",
             "<!--<script>--",
             "<!--<script><",
             "<!--<script></",
+            "<!--<script></script",
         ];
 
         for data in cases {
