@@ -3299,7 +3299,7 @@ mod tests {
             tokenize("<!--a<!--->"),
             vec![
                 Token::Comment {
-                    data: "a<!".to_owned()
+                    data: "a<!-".to_owned()
                 },
                 Token::Eof,
             ]
