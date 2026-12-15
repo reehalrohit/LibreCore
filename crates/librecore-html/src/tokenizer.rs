@@ -773,13 +773,19 @@ fn decode_reference_at(
     // table is still absent. Entries without semicolons are legacy names with attribute rules.
     const NAMED_REFERENCES: &[(&str, char, bool)] = &[
         ("amp;", '&', false),
+        ("AMP;", '&', false),
         ("lt;", '<', false),
+        ("LT;", '<', false),
         ("gt;", '>', false),
+        ("GT;", '>', false),
         ("quot;", '"', false),
+        ("QUOT;", '"', false),
         ("apos;", '\'', false),
         ("nbsp;", '\u{00a0}', false),
         ("copy;", '\u{00a9}', false),
+        ("COPY;", '\u{00a9}', false),
         ("reg;", '\u{00ae}', false),
+        ("REG;", '\u{00ae}', false),
         ("trade;", '\u{2122}', false),
         ("hellip;", '\u{2026}', false),
         ("mdash;", '\u{2014}', false),
@@ -1590,6 +1596,19 @@ mod tests {
                     self_closing: false,
                 },
                 Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_common_uppercase_semicolon_terminated_entity_aliases() {
+        assert_eq!(
+            tokenize("&AMP; &LT; &GT; &QUOT; &COPY; &REG; &AMp;"),
+            vec![
+                Token::Text {
+                    data: "& < > \" © ® &AMp;".to_owned()
+                },
+                Token::Eof
             ]
         );
     }
