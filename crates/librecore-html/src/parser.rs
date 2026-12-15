@@ -654,8 +654,16 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 Token::StartTag { .. } | Token::EndTag { .. } => {}
             },
             InsertionMode::BeforeHead => match token {
-                Token::Doctype { name } if !doctype_inserted => {
-                    let doctype = tree.create_document_type(name.clone(), None, None)?;
+                Token::Doctype {
+                    name,
+                    public_id,
+                    system_id,
+                } if !doctype_inserted => {
+                    let doctype = tree.create_document_type(
+                        name.clone(),
+                        public_id.clone(),
+                        system_id.clone(),
+                    )?;
                     tree.insert_child(document, document_prefix_children, doctype)?;
                     document_prefix_children += 1;
                     doctype_inserted = true;
