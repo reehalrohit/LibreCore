@@ -432,7 +432,7 @@ fn pinned_wpt_tree_construction_subset_matches_expected_document_trees() {
     let cases = read_wpt_tree_cases(fixtures);
     assert_eq!(
         cases.len(),
-        37,
+        38,
         "all selected upstream cases are discovered"
     );
 
