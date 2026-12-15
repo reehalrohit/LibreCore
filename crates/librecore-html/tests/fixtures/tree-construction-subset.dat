@@ -308,3 +308,36 @@ Test
 |         <tr>
 |           <td>
 |             "cell"
+#data
+Line1<br>Line2<br>Line3<br>Line4
+#document
+| <html>
+|   <head>
+|   <body>
+|     "Line1"
+|     <br>
+|     "Line2"
+|     <br>
+|     "Line3"
+|     <br>
+|     "Line4"
+
+#data
+<DIV> abc <B> def
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       " abc "
+|       <b>
+|         " def"
+
+#data
+<textarea>test</div>test
+#document
+| <html>
+|   <head>
+|   <body>
+|     <textarea>
+|       "test</div>test"
