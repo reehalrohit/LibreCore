@@ -540,7 +540,6 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 4;
     let mut data = String::new();
     let mut state = CommentState::Start;
-    let mut closed = false;
 
     while *cursor < characters.len() {
         let character = characters[*cursor];
@@ -550,7 +549,6 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
             CommentState::Start => match character {
                 '-' => state = CommentState::StartDash,
                 '>' => {
-                    closed = true;
                     break;
                 }
                 _ => {
@@ -657,7 +655,6 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     // EOF in any comment state emits the current comment token as-is. Pending
     // delimiter characters are not appended: the WHATWG end-dash, end, and
     // end-bang states all emit without flushing their temporary delimiter.
-    let _ = closed;
 
     Token::Comment { data }
 }
