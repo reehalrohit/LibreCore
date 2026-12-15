@@ -283,3 +283,28 @@ Test
 |   <body>
 |     <select>
 |       <optgroup>
+#data
+<table>foster<tr><td>cell</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     "foster"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "cell"
+
+#data
+<table> \n<tr><td>cell</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       " \n"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "cell"
