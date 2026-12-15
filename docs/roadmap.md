@@ -17,6 +17,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Parse and preserve quoted PUBLIC and SYSTEM identifiers on supported DOCTYPE tokens and DOM DocumentType nodes; malformed-doctype force-quirks handling remains pending.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [x] Script-data escaped/double-escaped dash and dash-dash substates with end-marker regression tests; complete tokenizer conformance remains pending.
+- [x] Expand script-data handling with explicit escape-start, escaped-less-than, double-escape-start/end and temporary-buffer states; full WHATWG tokenizer conformance remains pending.
 - [x] Introduce explicit top-level Data, RCDATA, RAWTEXT, Script Data and Plaintext dispatch states with focused regression tests.
 - [x] Expand curated semicolon-terminated named character references and test attribute ambiguity for legacy semicolonless names.
 - [x] Decode a small, tested subset of standard multi-code-point named references in text and attribute values.
