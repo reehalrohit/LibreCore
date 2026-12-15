@@ -297,6 +297,7 @@ fn consume_script_data(
                 }
             }
             ScriptDataMode::EscapedDash => match character {
+                '<' => mode = ScriptDataMode::Escaped,
                 '-' => {
                     *cursor += 1;
                     mode = ScriptDataMode::EscapedDashDash;
@@ -307,6 +308,7 @@ fn consume_script_data(
                 }
             },
             ScriptDataMode::EscapedDashDash => match character {
+                '<' => mode = ScriptDataMode::Escaped,
                 '>' => {
                     *cursor += 1;
                     mode = ScriptDataMode::Data;
@@ -329,6 +331,7 @@ fn consume_script_data(
                 }
             }
             ScriptDataMode::DoubleEscapedDash => match character {
+                '<' => mode = ScriptDataMode::DoubleEscaped,
                 '-' => {
                     *cursor += 1;
                     mode = ScriptDataMode::DoubleEscapedDashDash;
@@ -339,6 +342,7 @@ fn consume_script_data(
                 }
             },
             ScriptDataMode::DoubleEscapedDashDash => match character {
+                '<' => mode = ScriptDataMode::DoubleEscaped,
                 '>' => {
                     *cursor += 1;
                     mode = ScriptDataMode::Data;
@@ -1954,6 +1958,37 @@ mod tests {
                 Token::Eof
             ]
         );
+    }
+
+    #[test]
+    fn script_escaped_end_tag_is_recognized_after_dash_and_dash_dash() {
+        for input in [
+            "<script><!--x-</script>tail",
+            "<script><!--x--</script>tail",
+        ] {
+            let tokens = tokenize(input);
+            assert!(tokens.iter().any(|token| matches!(
+                token,
+                Token::EndTag { name } if name == "script"
+            )), "escaped end tag was missed for {input:?}");
+            assert_eq!(tokens.last(), Some(&Token::Eof));
+        }
+    }
+
+    #[test]
+    fn script_double_escaped_end_marker_is_recognized_after_dash_and_dash_dash() {
+        for input in [
+            "<script><!--<script>x-</script>y</script>tail",
+            "<script><!--<script>x--</script>y</script>tail",
+        ] {
+            let tokens = tokenize(input);
+            let script_end_tags = tokens.iter().filter(|token| matches!(
+                token,
+                Token::EndTag { name } if name == "script"
+            )).count();
+            assert_eq!(script_end_tags, 1, "wrong script closure for {input:?}");
+            assert_eq!(tokens.last(), Some(&Token::Eof));
+        }
     }
 
     #[test]
