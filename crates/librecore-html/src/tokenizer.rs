@@ -1672,6 +1672,51 @@ mod tests {
     }
 
     #[test]
+    fn rawtext_and_script_end_tags_require_a_valid_boundary() {
+        assert_eq!(
+            tokenize("<style>a</stylex>b</STYLE>tail"),
+            vec![
+                Token::StartTag {
+                    name: "style".to_owned(),
+                    attributes: vec![],
+                    self_closing: false,
+                },
+                Token::Text {
+                    data: "a</stylex>b".to_owned(),
+                },
+                Token::EndTag {
+                    name: "style".to_owned(),
+                },
+                Token::Text {
+                    data: "tail".to_owned(),
+                },
+                Token::Eof,
+            ]
+        );
+
+        assert_eq!(
+            tokenize("<script>a</scriptx>b</SCRIPT>tail"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false,
+                },
+                Token::Text {
+                    data: "a</scriptx>b".to_owned(),
+                },
+                Token::EndTag {
+                    name: "script".to_owned(),
+                },
+                Token::Text {
+                    data: "tail".to_owned(),
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
     fn script_data_escaped_and_double_escaped_end_tags_follow_distinct_paths() {
         assert_eq!(
             tokenize("<script><!--<script>one</script>two</script><p>after</p>"),
