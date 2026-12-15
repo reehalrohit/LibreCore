@@ -1043,7 +1043,7 @@ mod tests {
             tokenize("&CounterClockwiseContourIntegral; &NotEqualTilde; &fjlig; &AMP; &AMP"),
             vec![
                 Token::Text {
-                    data: "\\u{2233} \\u{2242}\\u{0338} fj & &".to_owned()
+                    data: "\u{2233} \u{2242}\u{0338} fj & &".to_owned()
                 },
                 Token::Eof,
             ]
