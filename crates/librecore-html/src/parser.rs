@@ -658,6 +658,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     name,
                     public_id,
                     system_id,
+                    force_quirks: _,
                 } if !doctype_inserted => {
                     let doctype = tree.create_document_type(
                         name.clone(),
