@@ -464,6 +464,7 @@ fn consume_special_text(
     } else {
         while *cursor < characters.len()
             && !is_appropriate_special_end_tag(characters, *cursor, tag_name)
+            && !is_incomplete_special_end_tag_at_eof(characters, *cursor, tag_name)
         {
             *cursor += 1;
         }
@@ -484,6 +485,28 @@ fn consume_special_text(
             tokens.push(token);
         }
     }
+}
+
+/// Detects an unfinished matching end-tag token at EOF.
+////
+//// In RCDATA and RAWTEXT, once an end-tag name begins with the appropriate element
+//// name, EOF abandons the pending token rather than emitting its consumed characters.
+fn is_incomplete_special_end_tag_at_eof(
+    characters: &[char],
+    cursor: usize,
+    tag_name: &str,
+) -> bool {
+    if characters.get(cursor) != Some(&'<') || characters.get(cursor + 1) != Some(&'/') {
+        return false;
+    }
+
+    let remaining = &characters[cursor + 2..];
+    !remaining.is_empty()
+        && remaining.len() <= tag_name.chars().count()
+        && remaining
+            .iter()
+            .zip(tag_name.chars())
+            .all(|(actual, expected)| actual.eq_ignore_ascii_case(&expected))
 }
 
 /// Checks for a matching end tag with a valid name boundary.
@@ -1665,6 +1688,43 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "title".to_owned(),
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn rcdata_and_rawtext_discard_incomplete_matching_end_tags_at_eof() {
+        for input in [
+            "<title>text</tit",
+            "<title>text</title",
+            "<title>text</title ",
+            "<textarea>text</textare",
+            "<style>text</sty",
+            "<style>text</style/",
+        ] {
+            let tokens = tokenize(input);
+            assert_eq!(
+                tokens.get(1),
+                Some(&Token::Text {
+                    data: "text".to_owned(),
+                }),
+                "input: {input}"
+            );
+            assert_eq!(tokens.last(), Some(&Token::Eof), "input: {input}");
+        }
+
+        assert_eq!(
+            tokenize("<title>text</titX"),
+            vec![
+                Token::StartTag {
+                    name: "title".to_owned(),
+                    attributes: vec![],
+                    self_closing: false,
+                },
+                Token::Text {
+                    data: "text</titX".to_owned(),
                 },
                 Token::Eof,
             ]
