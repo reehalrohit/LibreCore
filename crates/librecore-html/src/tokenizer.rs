@@ -23,6 +23,8 @@ pub enum Token {
         public_id: Option<String>,
         /// The system identifier, when a quoted identifier was present.
         system_id: Option<String>,
+        /// Whether malformed syntax requires quirks mode during tree construction.
+        force_quirks: bool,
     },
     /// A start tag and its attributes.
     StartTag {
@@ -681,8 +683,7 @@ enum DoctypeState {
 
 /// Parses the supported doctype token using explicit identifier and recovery states.
 ///
-/// The public token currently has no force-quirks field, so malformed declarations are
-/// consumed safely but their document-mode signal is not yet exposed to tree construction.
+/// Parses doctype identifiers and preserves the tokenizer's force-quirks signal.
 fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += "<!doctype".len();
     let mut name = String::new();
@@ -690,13 +691,17 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
     let mut system_id = None;
     let mut identifier = String::new();
     let mut state = DoctypeState::BeforeName;
+    let mut force_quirks = false;
+    let mut closed = false;
 
     while let Some(character) = characters.get(*cursor).copied() {
         match state {
             DoctypeState::BeforeName => match character {
                 value if is_html_whitespace(value) => *cursor += 1,
                 '>' => {
+                    force_quirks = true;
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => {
@@ -712,6 +717,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 }
                 '>' => {
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => {
@@ -723,6 +729,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 value if is_html_whitespace(value) => *cursor += 1,
                 '>' => {
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ if starts_with_ascii_case_insensitive(characters, *cursor, "public")
@@ -737,7 +744,10 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                     *cursor += "system".len();
                     state = DoctypeState::AfterSystemKeyword;
                 }
-                _ => state = DoctypeState::BogusDoctype,
+                _ => {
+                    force_quirks = true;
+                    state = DoctypeState::BogusDoctype;
+                },
             },
             DoctypeState::AfterPublicKeyword => match character {
                 value if is_html_whitespace(value) => {
@@ -755,7 +765,9 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                     state = DoctypeState::PublicIdentifierSingleQuoted;
                 }
                 '>' => {
+                    force_quirks = true;
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
@@ -773,7 +785,9 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                     state = DoctypeState::PublicIdentifierSingleQuoted;
                 }
                 '>' => {
+                    force_quirks = true;
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
@@ -815,6 +829,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 }
                 '>' => {
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
@@ -833,6 +848,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 }
                 '>' => {
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
@@ -853,7 +869,9 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                     state = DoctypeState::SystemIdentifierSingleQuoted;
                 }
                 '>' => {
+                    force_quirks = true;
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
@@ -871,7 +889,9 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                     state = DoctypeState::SystemIdentifierSingleQuoted;
                 }
                 '>' => {
+                    force_quirks = true;
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
@@ -900,23 +920,31 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 value if is_html_whitespace(value) => *cursor += 1,
                 '>' => {
                     *cursor += 1;
+                    closed = true;
                     break;
                 }
                 _ => state = DoctypeState::BogusDoctype,
             },
             DoctypeState::BogusDoctype => {
+                force_quirks = true;
                 *cursor += 1;
                 if character == '>' {
+                    closed = true;
                     break;
                 }
             }
         }
     }
 
+    if !closed {
+        force_quirks = true;
+    }
+
     Token::Doctype {
         name,
         public_id,
         system_id,
+        force_quirks,
     }
 }
 
@@ -1863,6 +1891,7 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: None,
                     system_id: None,
+                    force_quirks: false,
                 },
                 Token::StartTag {
                     name: "p".to_owned(),
@@ -2902,11 +2931,13 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: Some("-//Example//DTD HTML 4.01//EN".to_owned()),
                     system_id: Some("https://example.test/html4.dtd".to_owned()),
+                    force_quirks: false,
                 },
                 Token::Doctype {
                     name: "html".to_owned(),
                     public_id: None,
                     system_id: Some("about:legacy-compat".to_owned()),
+                    force_quirks: false,
                 },
                 Token::Doctype {
                     name: "html".to_owned(),
@@ -2927,6 +2958,7 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: Some("pub>lic".to_owned()),
                     system_id: Some("sys>tem".to_owned()),
+                    force_quirks: true,
                 },
                 Token::StartTag {
                     name: "p".to_owned(),
