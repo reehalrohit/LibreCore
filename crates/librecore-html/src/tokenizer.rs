@@ -214,13 +214,10 @@ fn is_bogus_comment_start(characters: &[char], cursor: usize) -> bool {
 }
 
 fn is_doctype_start(characters: &[char], cursor: usize) -> bool {
-    if !starts_with_ascii_case_insensitive(characters, cursor, "<!doctype") {
-        return false;
-    }
-
-    characters
-        .get(cursor + "<!doctype".len())
-        .is_some_and(|character| is_html_whitespace(*character) || *character == '>')
+    // The DOCTYPE keyword is recognized without requiring a following delimiter.
+    // Missing whitespace is a parse error handled by the doctype-name state; the
+    // following character still belongs to the doctype name.
+    starts_with_ascii_case_insensitive(characters, cursor, "<!doctype")
 }
 
 fn is_markup_start(characters: &[char], cursor: usize) -> bool {
@@ -3100,6 +3097,37 @@ mod tests {
                 "expected no force-quirks for {source:?}, got {tokens:?}"
             );
         }
+    }
+
+    #[test]
+    fn recognizes_doctype_keyword_without_a_following_whitespace_boundary() {
+        assert_eq!(
+            tokenize("<!DOCTYPEhtml>Hello"),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: None,
+                    system_id: None,
+                    force_quirks: false,
+                },
+                Token::Text {
+                    data: "Hello".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            tokenize("<!DOCTYPE"),
+            vec![
+                Token::Doctype {
+                    name: String::new(),
+                    public_id: None,
+                    system_id: None,
+                    force_quirks: true,
+                },
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
