@@ -50,7 +50,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Add a project-owned malformed-input regression corpus that checks parser termination and DOM invariants.
 - [x] Add focused recovery for unmatched paragraph and break end tags, heading closure, nested list-item scope, and unrelated end tags in the head.
 - [ ] Comprehensive parser error-recovery tests with expected tree and parse-error outcomes across the WHATWG cases.
-- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with nine focused smoke tests and 32 vendored #data/#document expected-tree fixtures drawn from `tests1.dat` and `tests2.dat`, run in a dedicated CI step.
+- [x] Initial WPT-derived tokenizer/tree-construction smoke subset pinned to WPT revision `8adb609c3585f9bc439c437d771f60ba8ed5cde7`, with nine focused smoke tests and 34 vendored #data/#document expected-tree fixtures drawn from `tests1.dat` and `tests2.dat`, run in a dedicated CI step.
 - [ ] Full WPT harness, expected-DOM comparison and broad tokenizer/tree-construction corpus.
 
 ## Phase 2 — CSS and layout
