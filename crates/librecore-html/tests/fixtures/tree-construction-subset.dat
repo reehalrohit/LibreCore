@@ -403,3 +403,15 @@ Line1<br>Line2<br>Line3<br>Line4
 |     <title>
 |       "<meta>"
 |   <body>
+
+#data
+<style><!--</style><meta><script>--><link></script>
+#document
+| <html>
+|   <head>
+|     <style>
+|       "<!--"
+|     <meta>
+|     <script>
+|       "--><link>"
+|   <body>
