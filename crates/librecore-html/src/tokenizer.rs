@@ -951,11 +951,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     state = TagState::AttributeValueSingleQuoted;
                 }
                 '>' => {
-                    push_tag_attribute(
-                        &mut attributes,
-                        &attribute_name,
-                        Some(String::new()),
-                    );
+                    push_tag_attribute(&mut attributes, &attribute_name, Some(String::new()));
                     *cursor += 1;
                     return Some(Token::StartTag {
                         name,
