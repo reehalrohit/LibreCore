@@ -1059,8 +1059,15 @@ mod tests {
             let characters: Vec<char> = input.chars().collect();
             let (decoded, next) = decode_reference_at(&characters, 0, false)
                 .unwrap_or_else(|| panic!("named reference {name:?} was not recognized"));
-            assert_eq!(&decoded, expected, "wrong value for named reference {name:?}");
-            assert_eq!(next, characters.len(), "partial match for named reference {name:?}");
+            assert_eq!(
+                &decoded, expected,
+                "wrong value for named reference {name:?}"
+            );
+            assert_eq!(
+                next,
+                characters.len(),
+                "partial match for named reference {name:?}"
+            );
         }
     }
 
