@@ -2037,7 +2037,7 @@ mod tests {
     fn parses_doctype_public_and_system_identifiers() {
         assert_eq!(
             tokenize(
-                "<!DOCTYPE html PUBLIC \"-//Example//DTD HTML 4.01//EN\" \"https://example.test/html4.dtd\"><!DOCTYPE html SYSTEM \"about:legacy-compat\">"
+                "<!DOCTYPE html PUBLIC \"-//Example//DTD HTML 4.01//EN\" \"https://example.test/html4.dtd\"><!DOCTYPE html SYSTEM \"about:legacy-compat\"><!DOCTYPE html PUBLIC '-public-only'>"
             ),
             vec![
                 Token::Doctype {
@@ -2049,6 +2049,11 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: None,
                     system_id: Some("about:legacy-compat".to_owned()),
+                },
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: Some("-public-only".to_owned()),
+                    system_id: None,
                 },
                 Token::Eof
             ]
