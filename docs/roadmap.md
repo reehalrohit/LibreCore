@@ -15,7 +15,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Experimental token-to-DOM tree builder with basic nesting and regression tests.
 - [x] Limited, semicolon-terminated named and numeric character-reference decoding.
 - [x] Parse and preserve quoted PUBLIC and SYSTEM identifiers on supported DOCTYPE tokens and DOM DocumentType nodes.
-- [x] Add explicit doctype-name, PUBLIC/SYSTEM identifier, post-identifier and bogus-doctype recovery states, including a tested tokenizer `force_quirks` signal for malformed and unterminated declarations; tree-builder document-mode selection remains pending.
+- [x] Add explicit doctype-name, PUBLIC/SYSTEM identifier, post-identifier and bogus-doctype recovery states, including a tested tokenizer `force_quirks` signal for malformed and unterminated declarations.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [x] Script-data escaped/double-escaped dash and dash-dash substates with end-marker regression tests; complete tokenizer conformance remains pending.
 - [x] Expand script-data handling with explicit escape-start, escaped-less-than, double-escape-start/end and temporary-buffer states; full WHATWG tokenizer conformance remains pending.
@@ -44,7 +44,8 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Keep hidden inputs in table context instead of foster-parenting them as ordinary table start tags.
 - [x] Preserve foster-parented element descendants and end-of-input placement; prevent row, cell and section end tags from crossing table scope boundaries.
 - [x] Add initial select and select-in-table insertion modes for option/optgroup closure, nested-select recovery, input/textarea reprocessing, `hr` insertion and table-token reprocessing, with parser regression tests.
-- [ ] Complete standards-oriented HTML tree construction, including initial/doctype modes, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
+- [x] Add a `ParsedDocument` API with an initial standards/quirks/limited-quirks classifier for missing and forced-quirks doctypes, non-HTML names, and selected legacy W3C transitional identifiers; the complete WHATWG identifier table and initial insertion-mode behavior remain pending.
+- [ ] Complete standards-oriented HTML tree construction, including the full initial/doctype mode algorithm, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
 - [x] Descendant checks, document connectivity checks and previous/next sibling traversal.
