@@ -928,7 +928,6 @@ fn doctype_keyword_has_boundary(characters: &[char], cursor: usize, keyword: &st
         })
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EndTagState {
     TagName,
