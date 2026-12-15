@@ -229,20 +229,27 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ScriptDataMode {
     Data,
+    LessThanSign,
+    EscapeStart,
+    EscapeStartDash,
     Escaped,
     EscapedDash,
     EscapedDashDash,
+    EscapedLessThanSign,
+    DoubleEscapeStart,
     DoubleEscaped,
     DoubleEscapedDash,
     DoubleEscapedDashDash,
+    DoubleEscapedLessThanSign,
+    DoubleEscapeEnd,
 }
 
-/// Consumes script data with explicit escaped and double-escaped dash substates.
+/// Consumes script data using the script-data, escaped, and double-escaped state graph.
 ///
-/// The escape delimiters remain character data. Appropriate end tags terminate normal and
-/// escaped script data, while a matching sequence in double-escaped data only returns to the
-/// escaped state. The complete WHATWG temporary-buffer and end-tag-open substate graph is still
-/// outside this bounded implementation.
+/// The temporary buffer is used by the double-escape start/end states. Appropriate end tags
+/// terminate script data and escaped script data; the same marker in double-escaped data only
+/// returns the tokenizer to the escaped state. This remains a tokenizer subset: parse-error
+/// reporting and the complete generic tag-building state machine are not implemented.
 fn consume_script_data(
     characters: &[char],
     cursor: &mut usize,
@@ -251,56 +258,69 @@ fn consume_script_data(
 ) {
     let text_start = *cursor;
     let mut mode = ScriptDataMode::Data;
+    let mut temporary_buffer = String::new();
 
     while *cursor < characters.len() {
-        if !matches!(
-            mode,
-            ScriptDataMode::DoubleEscaped
-                | ScriptDataMode::DoubleEscapedDash
-                | ScriptDataMode::DoubleEscapedDashDash
-        ) && is_appropriate_special_end_tag(characters, *cursor, tag_name)
-        {
-            break;
-        }
-
-        if matches!(
-            mode,
-            ScriptDataMode::DoubleEscaped
-                | ScriptDataMode::DoubleEscapedDash
-                | ScriptDataMode::DoubleEscapedDashDash
-        ) && is_script_tag_candidate(characters, *cursor, "</script")
-        {
-            *cursor += "</script".len();
-            mode = ScriptDataMode::Escaped;
-            continue;
-        }
-
         let character = characters[*cursor];
         match mode {
             ScriptDataMode::Data => {
-                if starts_with_ascii_case_insensitive(characters, *cursor, "<!--") {
-                    *cursor += 4;
+                if character == '<' {
+                    *cursor += 1;
+                    mode = ScriptDataMode::LessThanSign;
+                } else {
+                    *cursor += 1;
+                }
+            }
+            ScriptDataMode::LessThanSign => match character {
+                '/' if is_appropriate_special_end_tag(
+                    characters,
+                    cursor.saturating_sub(1),
+                    tag_name,
+                ) => {
+                    *cursor -= 1;
+                    break;
+                }
+                '!' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapeStart;
+                }
+                _ => mode = ScriptDataMode::Data,
+            },
+            ScriptDataMode::EscapeStart => {
+                if character == '-' {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapeStartDash;
+                } else {
+                    mode = ScriptDataMode::Data;
+                }
+            }
+            ScriptDataMode::EscapeStartDash => {
+                if character == '-' {
+                    *cursor += 1;
                     mode = ScriptDataMode::Escaped;
                 } else {
-                    *cursor += 1;
+                    mode = ScriptDataMode::Data;
                 }
             }
-            ScriptDataMode::Escaped => {
-                if is_script_tag_candidate(characters, *cursor, "<script") {
-                    *cursor += "<script".len();
-                    mode = ScriptDataMode::DoubleEscaped;
-                } else if character == '-' {
+            ScriptDataMode::Escaped => match character {
+                '-' => {
                     *cursor += 1;
                     mode = ScriptDataMode::EscapedDash;
-                } else {
-                    *cursor += 1;
                 }
-            }
+                '<' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapedLessThanSign;
+                }
+                _ => *cursor += 1,
+            },
             ScriptDataMode::EscapedDash => match character {
-                '<' => mode = ScriptDataMode::Escaped,
                 '-' => {
                     *cursor += 1;
                     mode = ScriptDataMode::EscapedDashDash;
+                }
+                '<' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapedLessThanSign;
                 }
                 _ => {
                     *cursor += 1;
@@ -308,33 +328,69 @@ fn consume_script_data(
                 }
             },
             ScriptDataMode::EscapedDashDash => match character {
-                '<' => mode = ScriptDataMode::Escaped,
+                '-' => *cursor += 1,
+                '<' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapedLessThanSign;
+                }
                 '>' => {
                     *cursor += 1;
                     mode = ScriptDataMode::Data;
                 }
-                '-' => *cursor += 1,
                 _ => {
                     *cursor += 1;
                     mode = ScriptDataMode::Escaped;
                 }
             },
-            ScriptDataMode::DoubleEscaped => {
-                if is_script_tag_candidate(characters, *cursor, "</script") {
-                    *cursor += "</script".len();
-                    mode = ScriptDataMode::Escaped;
-                } else if character == '-' {
+            ScriptDataMode::EscapedLessThanSign => match character {
+                '/' if is_appropriate_special_end_tag(
+                    characters,
+                    cursor.saturating_sub(1),
+                    tag_name,
+                ) => {
+                    *cursor -= 1;
+                    break;
+                }
+                value if value.is_ascii_alphabetic() => {
+                    temporary_buffer.clear();
+                    mode = ScriptDataMode::DoubleEscapeStart;
+                }
+                _ => mode = ScriptDataMode::Escaped,
+            },
+            ScriptDataMode::DoubleEscapeStart => {
+                if character.is_ascii_alphanumeric() {
+                    temporary_buffer.push(character.to_ascii_lowercase());
                     *cursor += 1;
-                    mode = ScriptDataMode::DoubleEscapedDash;
+                } else if is_html_whitespace(character) || matches!(character, '/' | '>') {
+                    *cursor += 1;
+                    mode = if temporary_buffer == tag_name {
+                        ScriptDataMode::DoubleEscaped
+                    } else {
+                        ScriptDataMode::Escaped
+                    };
                 } else {
-                    *cursor += 1;
+                    mode = ScriptDataMode::Escaped;
                 }
             }
+            ScriptDataMode::DoubleEscaped => match character {
+                '-' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapedDash;
+                }
+                '<' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapedLessThanSign;
+                }
+                _ => *cursor += 1,
+            },
             ScriptDataMode::DoubleEscapedDash => match character {
-                '<' => mode = ScriptDataMode::DoubleEscaped,
                 '-' => {
                     *cursor += 1;
                     mode = ScriptDataMode::DoubleEscapedDashDash;
+                }
+                '<' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapedLessThanSign;
                 }
                 _ => {
                     *cursor += 1;
@@ -342,17 +398,44 @@ fn consume_script_data(
                 }
             },
             ScriptDataMode::DoubleEscapedDashDash => match character {
-                '<' => mode = ScriptDataMode::DoubleEscaped,
+                '-' => *cursor += 1,
+                '<' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapedLessThanSign;
+                }
                 '>' => {
                     *cursor += 1;
                     mode = ScriptDataMode::Data;
                 }
-                '-' => *cursor += 1,
                 _ => {
                     *cursor += 1;
                     mode = ScriptDataMode::DoubleEscaped;
                 }
             },
+            ScriptDataMode::DoubleEscapedLessThanSign => {
+                if character == '/' {
+                    temporary_buffer.clear();
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapeEnd;
+                } else {
+                    mode = ScriptDataMode::DoubleEscaped;
+                }
+            }
+            ScriptDataMode::DoubleEscapeEnd => {
+                if character.is_ascii_alphanumeric() {
+                    temporary_buffer.push(character.to_ascii_lowercase());
+                    *cursor += 1;
+                } else if is_html_whitespace(character) || matches!(character, '/' | '>') {
+                    *cursor += 1;
+                    mode = if temporary_buffer == tag_name {
+                        ScriptDataMode::Escaped
+                    } else {
+                        ScriptDataMode::DoubleEscaped
+                    };
+                } else {
+                    mode = ScriptDataMode::DoubleEscaped;
+                }
+            }
         }
     }
 
