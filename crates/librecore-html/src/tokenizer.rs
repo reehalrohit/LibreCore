@@ -566,6 +566,13 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
         }
     }
 
+    match state {
+        CommentState::StartDash | CommentState::EndDash => data.push('-'),
+        CommentState::End => data.push_str("--"),
+        CommentState::EndBang => data.push_str("--!"),
+        _ => {}
+    }
+
     Token::Comment { data }
 }
 
@@ -2280,6 +2287,42 @@ mod tests {
                 },
                 Token::Comment {
                     data: "note".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn comment_end_states_preserve_pending_dashes_at_eof() {
+        for (input, expected) in [
+            ("<!--tail-", "tail-"),
+            ("<!--tail--", "tail--"),
+            ("<!--tail--!", "tail--!"),
+        ] {
+            assert_eq!(
+                tokenize(input),
+                vec![
+                    Token::Comment {
+                        data: expected.to_owned()
+                    },
+                    Token::Eof
+                ],
+                "EOF handling for {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn comment_less_than_and_bang_states_keep_nested_comment_like_text() {
+        assert_eq!(
+            tokenize("<!--a<!--b-->c-->"),
+            vec![
+                Token::Comment {
+                    data: "a<!--b".to_owned()
+                },
+                Token::Text {
+                    data: "c-->".to_owned()
                 },
                 Token::Eof
             ]
