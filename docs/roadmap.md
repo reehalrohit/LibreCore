@@ -16,6 +16,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Limited, semicolon-terminated named and numeric character-reference decoding.
 - [x] Parse and preserve quoted PUBLIC and SYSTEM identifiers on supported DOCTYPE tokens and DOM DocumentType nodes.
 - [x] Add explicit doctype-name, PUBLIC/SYSTEM identifier, post-identifier and bogus-doctype recovery states, including a tested tokenizer `force_quirks` signal for malformed and unterminated declarations.
+- [x] Recognize the DOCTYPE keyword independently of following whitespace, leaving missing-whitespace recovery to the doctype-name state, as covered by a WPT-derived regression case.
 - [x] Bounded special-text scanning for script/style and title/textarea with regression tests.
 - [x] Script-data escaped/double-escaped dash and dash-dash substates with end-marker regression tests; complete tokenizer conformance remains pending.
 - [x] Expand script-data handling with explicit escape-start, escaped-less-than, double-escape-start/end and temporary-buffer states; full WHATWG tokenizer conformance remains pending.
