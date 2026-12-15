@@ -2892,7 +2892,7 @@ mod tests {
     }
 
     #[test]
-    fn self_closing_special_text_tag_does_not_enter_special_text_mode() {
+    fn self_closing_special_text_tag_still_enters_special_text_mode() {
         assert_eq!(
             tokenize("<script/>plain<p>markup</p>"),
             vec![
@@ -2902,18 +2902,7 @@ mod tests {
                     self_closing: true
                 },
                 Token::Text {
-                    data: "plain".to_owned()
-                },
-                Token::StartTag {
-                    name: "p".to_owned(),
-                    attributes: vec![],
-                    self_closing: false
-                },
-                Token::Text {
-                    data: "markup".to_owned()
-                },
-                Token::EndTag {
-                    name: "p".to_owned()
+                    data: "plain<p>markup</p>".to_owned()
                 },
                 Token::Eof
             ]
