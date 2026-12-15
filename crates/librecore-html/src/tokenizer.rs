@@ -1957,7 +1957,12 @@ mod tests {
 
     #[test]
     fn eof_discards_incomplete_end_tags() {
-        for input in ["</p", "</p title", "</p title='unfinished", "</p title=value"] {
+        for input in [
+            "</p",
+            "</p title",
+            "</p title='unfinished",
+            "</p title=value",
+        ] {
             assert_eq!(
                 tokenize(input),
                 vec![Token::Eof],
