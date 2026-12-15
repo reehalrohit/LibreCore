@@ -297,13 +297,13 @@ Test
 |             "cell"
 
 #data
-<table> \n<tr><td>cell</table>
+<table> <tr><td>cell</table>
 #document
 | <html>
 |   <head>
 |   <body>
 |     <table>
-|       " \n"
+|       " "
 |       <tbody>
 |         <tr>
 |           <td>
