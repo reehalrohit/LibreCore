@@ -1752,6 +1752,24 @@ mod tests {
     }
 
     #[test]
+    fn unquoted_attribute_values_retain_equals_quotes_and_less_than() {
+        assert_eq!(
+            tokenize("<a data=value=more'quoted<text>"),
+            vec![
+                Token::StartTag {
+                    name: "a".to_owned(),
+                    attributes: vec![Attribute {
+                        name: "data".to_owned(),
+                        value: Some("value=more'quoted<text".to_owned())
+                    }],
+                    self_closing: false
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
     fn only_an_immediate_solidus_and_greater_than_marks_a_tag_self_closing() {
         assert_eq!(
             tokenize("<a foo='bar'/ ><b foo/>"),
