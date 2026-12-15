@@ -26,6 +26,7 @@ pub struct ParsedDocument {
     /// The compatibility mode selected by the limited doctype classifier.
     pub mode: DocumentMode,
 }
+
 /// Parses an HTML source string into the legacy owned-node representation.
 ///
 /// The arena-backed parser is the single tree builder. This function converts its validated
@@ -110,9 +111,9 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
         "-//IETF//DTD HTML 3.2",
         "-//IETF//DTD HTML 4.0",
         "-//IETF//DTD HTML",
-        "HTML",
     ];
-    if quirks_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix))
+    if public_id.eq_ignore_ascii_case("HTML")
+        || quirks_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix))
         || system_id.as_deref().is_some_and(|identifier| identifier.eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"))
     {
         DocumentMode::Quirks
@@ -1613,6 +1614,7 @@ mod tests {
         assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\">").unwrap().mode, DocumentMode::Quirks);
         assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\">").unwrap().mode, DocumentMode::LimitedQuirks);
     }
+
     #[test]
     fn select_option_and_optgroup_elements_close_in_the_right_order() {
         let document = parse(
