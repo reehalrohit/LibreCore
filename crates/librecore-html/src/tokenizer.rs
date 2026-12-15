@@ -654,14 +654,10 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
         }
     }
 
-    if !closed {
-        match state {
-            CommentState::StartDash | CommentState::EndDash => data.push('-'),
-            CommentState::End => data.push_str("--"),
-            CommentState::EndBang => data.push_str("--!"),
-            _ => {}
-        }
-    }
+    // EOF in any comment state emits the current comment token as-is. Pending
+    // delimiter characters are not appended: the WHATWG end-dash, end, and
+    // end-bang states all emit without flushing their temporary delimiter.
+    let _ = closed;
 
     Token::Comment { data }
 }
@@ -3240,11 +3236,12 @@ mod tests {
     }
 
     #[test]
-    fn comment_end_states_preserve_pending_dashes_at_eof() {
+    fn comment_eof_does_not_append_pending_delimiter_characters() {
         for (input, expected) in [
-            ("<!--tail-", "tail-"),
-            ("<!--tail--", "tail--"),
-            ("<!--tail--!", "tail--!"),
+            ("<!---", ""),
+            ("<!--tail-", "tail"),
+            ("<!--tail--", "tail"),
+            ("<!--tail--!", "tail"),
         ] {
             assert_eq!(
                 tokenize(input),
