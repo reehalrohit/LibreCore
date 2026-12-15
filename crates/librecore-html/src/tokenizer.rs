@@ -257,6 +257,18 @@ fn consume_script_data(
             break;
         }
 
+        if matches!(
+            mode,
+            ScriptDataMode::DoubleEscaped
+                | ScriptDataMode::DoubleEscapedDash
+                | ScriptDataMode::DoubleEscapedDashDash
+        ) && is_script_tag_candidate(characters, *cursor, "</script")
+        {
+            *cursor += "</script".len();
+            mode = ScriptDataMode::Escaped;
+            continue;
+        }
+
         let character = characters[*cursor];
         match mode {
             ScriptDataMode::Data => {
