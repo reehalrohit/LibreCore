@@ -747,7 +747,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::AfterPublicKeyword => match character {
                 value if is_html_whitespace(value) => {
@@ -773,7 +773,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::BeforePublicIdentifier => match character {
                 value if is_html_whitespace(value) => *cursor += 1,
@@ -796,7 +796,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::PublicIdentifierDoubleQuoted => {
                 if character == '"' {
@@ -841,7 +841,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::BetweenPublicAndSystemIdentifiers => match character {
                 value if is_html_whitespace(value) => *cursor += 1,
@@ -863,7 +863,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::AfterSystemKeyword => match character {
                 value if is_html_whitespace(value) => {
@@ -889,7 +889,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::BeforeSystemIdentifier => match character {
                 value if is_html_whitespace(value) => *cursor += 1,
@@ -912,7 +912,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::SystemIdentifierDoubleQuoted => {
                 if character == '"' {
@@ -944,7 +944,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 _ => {
                     force_quirks = true;
                     state = DoctypeState::BogusDoctype;
-                },
+                }
             },
             DoctypeState::BogusDoctype => {
                 force_quirks = true;
@@ -3037,10 +3037,16 @@ mod tests {
             "<!doctype html SYSTEM 'unterminated",
         ] {
             let tokens = tokenize(source);
-            assert!(matches!(
-                tokens.first(),
-                Some(Token::Doctype { force_quirks: true, .. })
-            ), "expected force-quirks for {source:?}, got {tokens:?}");
+            assert!(
+                matches!(
+                    tokens.first(),
+                    Some(Token::Doctype {
+                        force_quirks: true,
+                        ..
+                    })
+                ),
+                "expected force-quirks for {source:?}, got {tokens:?}"
+            );
         }
     }
 
@@ -3053,10 +3059,16 @@ mod tests {
             "<!doctype html PUBLIC \"public-id\" \"system-id\">",
         ] {
             let tokens = tokenize(source);
-            assert!(matches!(
-                tokens.first(),
-                Some(Token::Doctype { force_quirks: false, .. })
-            ), "expected no force-quirks for {source:?}, got {tokens:?}");
+            assert!(
+                matches!(
+                    tokens.first(),
+                    Some(Token::Doctype {
+                        force_quirks: false,
+                        ..
+                    })
+                ),
+                "expected no force-quirks for {source:?}, got {tokens:?}"
+            );
         }
     }
 
