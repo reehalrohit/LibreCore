@@ -757,15 +757,15 @@ fn decode_reference_at(
     let remaining = characters.len().saturating_sub(next);
     for length in (1..=remaining.min(MAX_NAME_LENGTH)).rev() {
         let candidate: String = characters[next..next + length].iter().collect();
-        if let Ok(index) = NAMED_REFERENCES
-            .binary_search_by(|(name, _)| (*name).cmp(candidate.as_str()))
+        if let Ok(index) =
+            NAMED_REFERENCES.binary_search_by(|(name, _)| (*name).cmp(candidate.as_str()))
         {
             let (name, value) = NAMED_REFERENCES[index];
             if !name.ends_with(';')
                 && in_attribute
-                && characters.get(next + length).is_some_and(|character| {
-                    character.is_ascii_alphanumeric() || *character == '='
-                })
+                && characters
+                    .get(next + length)
+                    .is_some_and(|character| character.is_ascii_alphanumeric() || *character == '=')
             {
                 // In an attribute, a legacy name followed by an alphanumeric or '=' is
                 // ambiguous and must remain literal. Do not try a shorter table entry.
