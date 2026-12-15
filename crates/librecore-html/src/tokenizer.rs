@@ -550,7 +550,7 @@ fn consume_doctype_keyword(characters: &[char], cursor: &mut usize, keyword: &st
 /// Reads one quoted doctype identifier, preserving its contents exactly.
 fn parse_quoted_doctype_identifier(characters: &[char], cursor: &mut usize) -> Option<String> {
     let quote = match characters.get(*cursor).copied() {
-        Some(quote @ ('\\'' | '"')) => quote,
+        Some(quote @ ('\u{27}' | '"')) => quote,
         _ => return None,
     };
     *cursor += 1;
