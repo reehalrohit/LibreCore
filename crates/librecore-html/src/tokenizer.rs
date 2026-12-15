@@ -3447,16 +3447,16 @@ mod tests {
     #[test]
     fn input_preprocessing_normalizes_newlines_and_replaces_nulls_everywhere() {
         assert_eq!(
-            tokenize("a\\r\\nb\\rc\\0<em title='x\\r\\ny\\0'>z</em><!--m\\r\\nn\\0-->"),
+            tokenize("a\r\nb\rc\0<em title='x\r\ny\0'>z</em><!--m\r\nn\0-->"),
             vec![
                 Token::Text {
-                    data: "a\\nb\\nc\\u{fffd}".to_owned(),
+                    data: "a\nb\nc\u{fffd}".to_owned(),
                 },
                 Token::StartTag {
                     name: "em".to_owned(),
                     attributes: vec![Attribute {
                         name: "title".to_owned(),
-                        value: Some("x\\ny\\u{fffd}".to_owned()),
+                        value: Some("x\ny\u{fffd}".to_owned()),
                     }],
                     self_closing: false,
                 },
@@ -3467,7 +3467,7 @@ mod tests {
                     name: "em".to_owned(),
                 },
                 Token::Comment {
-                    data: "m\\nn\\u{fffd}".to_owned(),
+                    data: "m\nn\u{fffd}".to_owned(),
                 },
                 Token::Eof,
             ]
