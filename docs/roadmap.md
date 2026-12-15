@@ -44,7 +44,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Keep hidden inputs in table context instead of foster-parenting them as ordinary table start tags.
 - [x] Preserve foster-parented element descendants and end-of-input placement; prevent row, cell and section end tags from crossing table scope boundaries.
 - [x] Add initial select and select-in-table insertion modes for option/optgroup closure, nested-select recovery, input/textarea reprocessing, `hr` insertion and table-token reprocessing, with parser regression tests.
-- [x] Add a `ParsedDocument` API with an initial standards/quirks/limited-quirks classifier for missing and forced-quirks doctypes, non-HTML names, and selected legacy W3C transitional identifiers; the complete WHATWG identifier table and initial insertion-mode behavior remain pending.
+- [x] Add a `ParsedDocument` API with the complete WHATWG legacy quirks public/system identifier list, HTML 4.01 versus XHTML 1.0 limited-quirks handling, ASCII case-insensitive matching, missing/forced-quirks and non-HTML-name rules; full initial/before-html insertion-mode tree construction remains pending.
 - [ ] Complete standards-oriented HTML tree construction, including the full initial/doctype mode algorithm, table/select/template/frameset, foreign content, foster parenting and adoption-agency recovery.
 - [x] Basic owned-child mutation: append, indexed insertion and removal with bounds checks.
 - [x] Arena-backed child replacement with safe same-parent and cross-parent moves.
