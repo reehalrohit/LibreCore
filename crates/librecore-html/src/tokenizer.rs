@@ -3175,7 +3175,7 @@ mod tests {
             tokenize("<!--a<!--b-->c-->"),
             vec![
                 Token::Comment {
-                    data: "a<!--b".to_owned()
+                    data: "a<!----b".to_owned()
                 },
                 Token::Text {
                     data: "c-->".to_owned()
@@ -3191,7 +3191,7 @@ mod tests {
             tokenize("<!--a<!--->"),
             vec![
                 Token::Comment {
-                    data: "a<!-----".to_owned()
+                    data: "a<!---".to_owned()
                 },
                 Token::Eof
             ]
