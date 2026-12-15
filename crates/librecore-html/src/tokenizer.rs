@@ -475,7 +475,10 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
         match state {
             CommentState::Start => match character {
                 '-' => state = CommentState::StartDash,
-                '>' => { closed = true; break; },
+                '>' => {
+                    closed = true;
+                    break;
+                },
                 _ => {
                     data.push(character);
                     state = CommentState::Comment;
@@ -483,7 +486,10 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
             },
             CommentState::StartDash => match character {
                 '-' => state = CommentState::End,
-                '>' => { closed = true; break; },
+                '>' => {
+                    closed = true;
+                    break;
+                },
                 _ => {
                     data.push('-');
                     data.push(character);
@@ -544,7 +550,10 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 }
             },
             CommentState::End => match character {
-                '>' => { closed = true; break; },
+                '>' => {
+                    closed = true;
+                    break;
+                },
                 '!' => state = CommentState::EndBang,
                 '-' => data.push('-'),
                 _ => {
@@ -558,7 +567,10 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                     data.push_str("--!");
                     state = CommentState::EndDash;
                 }
-                '>' => { closed = true; break; },
+                '>' => {
+                    closed = true;
+                    break;
+                },
                 _ => {
                     data.push_str("--!");
                     data.push(character);
