@@ -446,36 +446,124 @@ fn parse_bogus_comment(characters: &[char], cursor: &mut usize) -> Token {
     Token::Comment { data }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CommentState {
+    Start,
+    StartDash,
+    Comment,
+    LessThanSign,
+    LessThanSignBang,
+    LessThanSignBangDash,
+    LessThanSignBangDashDash,
+    EndDash,
+    End,
+    EndBang,
+}
+
+/// Runs the WHATWG comment-state transitions over the preprocessed input stream.
+/// EOF in any comment state emits the comment accumulated so far.
 fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 4;
+    let mut data = String::new();
+    let mut state = CommentState::Start;
 
-    // The comment-start states have two abrupt-empty-comment exits.
-    if characters.get(*cursor) == Some(&'>') {
+    while *cursor < characters.len() {
+        let character = characters[*cursor];
         *cursor += 1;
-        return Token::Comment {
-            data: String::new(),
-        };
-    }
-    if characters.get(*cursor) == Some(&'-') && characters.get(*cursor + 1) == Some(&'>') {
-        *cursor += 2;
-        return Token::Comment {
-            data: String::new(),
-        };
-    }
 
-    let start = *cursor;
-    while *cursor < characters.len()
-        && !starts_with_ascii_case_insensitive(characters, *cursor, "-->")
-        && !starts_with_ascii_case_insensitive(characters, *cursor, "--!>")
-    {
-        *cursor += 1;
-    }
-
-    let data = characters[start..*cursor].iter().collect();
-    if starts_with_ascii_case_insensitive(characters, *cursor, "--!>") {
-        *cursor += 4;
-    } else if starts_with_ascii_case_insensitive(characters, *cursor, "-->") {
-        *cursor += 3;
+        match state {
+            CommentState::Start => match character {
+                '-' => state = CommentState::StartDash,
+                '>' => break,
+                _ => {
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            },
+            CommentState::StartDash => match character {
+                '-' => state = CommentState::End,
+                '>' => break,
+                _ => {
+                    data.push('-');
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            },
+            CommentState::Comment => match character {
+                '<' => {
+                    data.push('<');
+                    state = CommentState::LessThanSign;
+                }
+                '-' => state = CommentState::EndDash,
+                _ => data.push(character),
+            },
+            CommentState::LessThanSign => match character {
+                '!' => {
+                    data.push('!');
+                    state = CommentState::LessThanSignBang;
+                }
+                '<' => data.push('<'),
+                _ => {
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            },
+            CommentState::LessThanSignBang => {
+                if character == '-' {
+                    state = CommentState::LessThanSignBangDash;
+                } else {
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            }
+            CommentState::LessThanSignBangDash => {
+                if character == '-' {
+                    state = CommentState::LessThanSignBangDashDash;
+                } else {
+                    data.push('-');
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            }
+            CommentState::LessThanSignBangDashDash => {
+                if character == '>' {
+                    break;
+                }
+                data.push_str("--");
+                data.push(character);
+                state = CommentState::Comment;
+            }
+            CommentState::EndDash => match character {
+                '-' => state = CommentState::End,
+                _ => {
+                    data.push('-');
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            },
+            CommentState::End => match character {
+                '>' => break,
+                '!' => state = CommentState::EndBang,
+                '-' => data.push('-'),
+                _ => {
+                    data.push_str("--");
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            },
+            CommentState::EndBang => match character {
+                '-' => {
+                    data.push_str("--!");
+                    state = CommentState::EndDash;
+                }
+                '>' => break,
+                _ => {
+                    data.push_str("--!");
+                    data.push(character);
+                    state = CommentState::Comment;
+                }
+            },
+        }
     }
 
     Token::Comment { data }
