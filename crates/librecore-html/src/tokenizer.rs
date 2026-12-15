@@ -902,7 +902,6 @@ fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
     Token::EndTag { name }
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TagState {
     TagName,
