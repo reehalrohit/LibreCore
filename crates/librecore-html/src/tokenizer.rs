@@ -744,7 +744,7 @@ fn decode_reference_at(
     characters: &[char],
     ampersand: usize,
     in_attribute: bool,
- ) -> Option<(String, usize)> {
+) -> Option<(String, usize)> {
     let next = ampersand + 1;
     if characters.get(next) == Some(&'#') {
         return decode_numeric_reference(characters, ampersand);
@@ -1600,7 +1600,8 @@ mod tests {
             tokenize("&NotEqualTilde; &ThickSpace; &fjlig; &nparsl; &acE;"),
             vec![
                 Token::Text {
-                    data: "\u{2242}\u{0338} \u{205f}\u{200a} fj \u{2afd}\u{20e5} \u{223e}\u{0333}".to_owned()
+                    data: "\u{2242}\u{0338} \u{205f}\u{200a} fj \u{2afd}\u{20e5} \u{223e}\u{0333}"
+                        .to_owned()
                 },
                 Token::Eof
             ]
