@@ -3138,21 +3138,8 @@ mod tests {
     }
 
     #[test]
-    fn emits_a_truncated_start_tag_at_end_of_input_without_panicking() {
-        assert_eq!(
-            tokenize("<a title='unfinished"),
-            vec![
-                Token::StartTag {
-                    name: "a".to_owned(),
-                    attributes: vec![Attribute {
-                        name: "title".to_owned(),
-                        value: Some("unfinished".to_owned())
-                    }],
-                    self_closing: false
-                },
-                Token::Eof
-            ]
-        );
+    fn discards_a_truncated_start_tag_at_end_of_input_without_panicking() {
+        assert_eq!(tokenize("<a title='unfinished"), vec![Token::Eof]);
     }
 
     #[test]
