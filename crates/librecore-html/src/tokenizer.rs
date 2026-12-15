@@ -13,10 +13,14 @@ pub struct Attribute {
 /// A token emitted by the experimental tokenizer.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Token {
-    /// A doctype declaration. Public and system identifiers are not parsed yet.
+    /// A doctype declaration with its optional public and system identifiers.
     Doctype {
         /// The normalized doctype name.
         name: String,
+        /// The public identifier, when a quoted identifier was present.
+        public_id: Option<String>,
+        /// The system identifier, when a quoted identifier was present.
+        system_id: Option<String>,
     },
     /// A start tag and its attributes.
     StartTag {
@@ -491,9 +495,75 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
         .iter()
         .collect::<String>()
         .to_ascii_lowercase();
+    let had_whitespace_after_name = *cursor > start
+        && characters
+            .get(*cursor)
+            .is_some_and(|character| is_html_whitespace(*character));
+    skip_whitespace(characters, cursor);
+
+    let mut public_id = None;
+    let mut system_id = None;
+    if had_whitespace_after_name
+        && consume_doctype_keyword(characters, cursor, "public")
+    {
+        skip_whitespace(characters, cursor);
+        public_id = parse_quoted_doctype_identifier(characters, cursor);
+
+        if public_id.is_some() {
+            skip_whitespace(characters, cursor);
+            if matches!(characters.get(*cursor), Some('\\'' | '"')) {
+                system_id = parse_quoted_doctype_identifier(characters, cursor);
+            }
+        }
+    } else if had_whitespace_after_name
+        && consume_doctype_keyword(characters, cursor, "system")
+    {
+        skip_whitespace(characters, cursor);
+        system_id = parse_quoted_doctype_identifier(characters, cursor);
+    }
 
     skip_until_tag_end(characters, cursor);
-    Token::Doctype { name }
+    Token::Doctype {
+        name,
+        public_id,
+        system_id,
+    }
+}
+
+/// Consumes a doctype keyword only when it is followed by a delimiter, not a name suffix.
+fn consume_doctype_keyword(characters: &[char], cursor: &mut usize, keyword: &str) -> bool {
+    if !starts_with_ascii_case_insensitive(characters, *cursor, keyword) {
+        return false;
+    }
+
+    let end = *cursor + keyword.chars().count();
+    if !characters.get(end).is_some_and(|character| {
+        is_html_whitespace(*character) || matches!(character, '\\'' | '"' | '>')
+    }) {
+        return false;
+    }
+
+    *cursor = end;
+    true
+}
+
+/// Reads one quoted doctype identifier, preserving its contents exactly.
+fn parse_quoted_doctype_identifier(characters: &[char], cursor: &mut usize) -> Option<String> {
+    let quote = match characters.get(*cursor).copied() {
+        Some(quote @ ('\\'' | '"')) => quote,
+        _ => return None,
+    };
+    *cursor += 1;
+    let start = *cursor;
+    while *cursor < characters.len() && characters[*cursor] != quote {
+        *cursor += 1;
+    }
+
+    let identifier = characters[start..*cursor].iter().collect();
+    if *cursor < characters.len() {
+        *cursor += 1;
+    }
+    Some(identifier)
 }
 
 fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
@@ -1133,7 +1203,9 @@ mod tests {
             tokenize("<!doctype html><P>Hello</P>"),
             vec![
                 Token::Doctype {
-                    name: "html".to_owned()
+                    name: "html".to_owned(),
+                    public_id: None,
+                    system_id: None,
                 },
                 Token::StartTag {
                     name: "p".to_owned(),
@@ -1959,6 +2031,28 @@ mod tests {
                 },
                 Token::Comment {
                     data: "?unfinished".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_doctype_public_and_system_identifiers() {
+        assert_eq!(
+            tokenize(
+                "<!DOCTYPE html PUBLIC \"-//Example//DTD HTML 4.01//EN\" \"https://example.test/html4.dtd\"><!DOCTYPE html SYSTEM \"about:legacy-compat\">"
+            ),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: Some("-//Example//DTD HTML 4.01//EN".to_owned()),
+                    system_id: Some("https://example.test/html4.dtd".to_owned()),
+                },
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: None,
+                    system_id: Some("about:legacy-compat".to_owned()),
                 },
                 Token::Eof
             ]
