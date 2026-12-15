@@ -1646,6 +1646,18 @@ mod tests {
                 .mode,
             DocumentMode::Quirks
         );
+        assert_eq!(
+            parse_document("<!-- leading comment -->\n <!doctype html><p>ok</p>")
+                .unwrap()
+                .mode,
+            DocumentMode::NoQuirks
+        );
+        assert_eq!(
+            parse_document("text<!doctype html><p>late doctype</p>")
+                .unwrap()
+                .mode,
+            DocumentMode::Quirks
+        );
     }
 
     #[test]
