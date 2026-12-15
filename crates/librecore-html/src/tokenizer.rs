@@ -1543,24 +1543,6 @@ fn is_html_whitespace(character: char) -> bool {
     matches!(character as u32, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
 }
 
-fn skip_whitespace(characters: &[char], cursor: &mut usize) {
-    while characters
-        .get(*cursor)
-        .is_some_and(|character| is_html_whitespace(*character))
-    {
-        *cursor += 1;
-    }
-}
-
-fn skip_until_tag_end(characters: &[char], cursor: &mut usize) {
-    while *cursor < characters.len() && characters[*cursor] != '>' {
-        *cursor += 1;
-    }
-    if *cursor < characters.len() {
-        *cursor += 1;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{decode_reference_at, tokenize, Attribute, Token};
