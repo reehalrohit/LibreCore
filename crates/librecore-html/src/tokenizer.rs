@@ -224,15 +224,19 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
 enum ScriptDataMode {
     Data,
     Escaped,
+    EscapedDash,
+    EscapedDashDash,
     DoubleEscaped,
+    DoubleEscapedDash,
+    DoubleEscapedDashDash,
 }
 
-/// A bounded implementation of the script-data, escaped and double-escaped transitions.
+/// Consumes script data with explicit escaped and double-escaped dash substates.
 ///
-/// It preserves the escape delimiters as character data. Appropriate end tags terminate both
-/// normal and escaped script data; a </script sequence in double-escaped data only returns to the
-/// escaped mode and therefore remains text. The detailed dash/dash-dash substates and temporary
-/// buffer semantics are still simplified.
+/// The escape delimiters remain character data. Appropriate end tags terminate normal and
+/// escaped script data, while a matching sequence in double-escaped data only returns to the
+/// escaped state. The complete WHATWG temporary-buffer and end-tag-open substate graph is still
+/// outside this bounded implementation.
 fn consume_script_data(
     characters: &[char],
     cursor: &mut usize,
@@ -243,36 +247,96 @@ fn consume_script_data(
     let mut mode = ScriptDataMode::Data;
 
     while *cursor < characters.len() {
-        if mode != ScriptDataMode::DoubleEscaped
-            && is_appropriate_special_end_tag(characters, *cursor, tag_name)
+        if !matches!(
+            mode,
+            ScriptDataMode::DoubleEscaped
+                | ScriptDataMode::DoubleEscapedDash
+                | ScriptDataMode::DoubleEscapedDashDash
+        ) && is_appropriate_special_end_tag(characters, *cursor, tag_name)
         {
             break;
         }
 
+        let character = characters[*cursor];
         match mode {
-            ScriptDataMode::Data
-                if starts_with_ascii_case_insensitive(characters, *cursor, "<!--") =>
-            {
-                *cursor += 4;
-                mode = ScriptDataMode::Escaped;
+            ScriptDataMode::Data => {
+                if starts_with_ascii_case_insensitive(characters, *cursor, "<!--") {
+                    *cursor += 4;
+                    mode = ScriptDataMode::Escaped;
+                } else {
+                    *cursor += 1;
+                }
             }
-            ScriptDataMode::Escaped
-                if starts_with_ascii_case_insensitive(characters, *cursor, "-->") =>
-            {
-                *cursor += 3;
-                mode = ScriptDataMode::Data;
-            }
-            ScriptDataMode::Escaped if is_script_tag_candidate(characters, *cursor, "<script") => {
-                *cursor += "<script".len();
-                mode = ScriptDataMode::DoubleEscaped;
-            }
-            ScriptDataMode::DoubleEscaped
-                if is_script_tag_candidate(characters, *cursor, "</script") =>
-            {
-                *cursor += "</script".len();
-                mode = ScriptDataMode::Escaped;
-            }
-            _ => *cursor += 1,
+            ScriptDataMode::Escaped => match character {
+                '-' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapedDash;
+                }
+                _ => *cursor += 1,
+            },
+            ScriptDataMode::EscapedDash => match character {
+                '-' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::EscapedDashDash;
+                }
+                _ => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::Escaped;
+                }
+            },
+            ScriptDataMode::EscapedDashDash => match character {
+                '>' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::Data;
+                }
+                '-' => *cursor += 1,
+                _ => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::Escaped;
+                }
+            },
+            ScriptDataMode::DoubleEscaped => match character {
+                '-' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapedDash;
+                }
+                _ => *cursor += 1,
+            },
+            ScriptDataMode::DoubleEscapedDash => match character {
+                '-' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscapedDashDash;
+                }
+                _ => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscaped;
+                }
+            },
+            ScriptDataMode::DoubleEscapedDashDash => match character {
+                '>' => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::Data;
+                }
+                '-' => *cursor += 1,
+                _ => {
+                    *cursor += 1;
+                    mode = ScriptDataMode::DoubleEscaped;
+                }
+            },
+        }
+
+        // The double-escape markers are recognized only in their corresponding less-than
+        // contexts. Consume the marker as text and change state without ending the script token.
+        if mode == ScriptDataMode::Escaped
+            && is_script_tag_candidate(characters, *cursor, "<script")
+        {
+            *cursor += "<script".len();
+            mode = ScriptDataMode::DoubleEscaped;
+        } else if mode == ScriptDataMode::DoubleEscaped
+            && is_script_tag_candidate(characters, *cursor, "</script")
+        {
+            *cursor += "</script".len();
+            mode = ScriptDataMode::Escaped;
         }
     }
 
