@@ -8,5 +8,8 @@ mod named_entities;
 mod parser;
 mod tokenizer;
 
-pub use parser::{parse, parse_to_dom_tree, parse_tokens, parse_tokens_to_dom_tree};
+pub use parser::{
+    parse, parse_document, parse_to_dom_tree, parse_tokens, parse_tokens_to_document,
+    parse_tokens_to_dom_tree, DocumentMode, ParsedDocument,
+};
 pub use tokenizer::{tokenize, Attribute, Token};
