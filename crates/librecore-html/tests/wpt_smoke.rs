@@ -9,7 +9,7 @@
 //! html5lib/WPT fixture runner.
 
 use librecore_dom::{DomTree, NodeId, NodeKind};
-use librecore_html::{parse_to_dom_tree, tokenize, Token};
+use librecore_html::{parse_document, parse_to_dom_tree, tokenize, DocumentMode, Token};
 
 #[test]
 fn wpt_fixture_text_only_input_tokenizes_and_builds_a_valid_document() {
@@ -348,6 +348,32 @@ fn wpt_fixture_paragraph_end_tag_after_hr_reconstructs_a_paragraph() {
         .children(children[2])
         .expect("second p is valid")
         .is_empty());
+}
+
+#[test]
+fn wpt_doctype_without_whitespace_before_name_is_parsed_as_doctype() {
+    let parsed = parse_document("<!DOCTYPEhtml>Hello")
+        .expect("WPT missing-whitespace doctype case parses");
+    assert_eq!(parsed.mode, DocumentMode::NoQuirks);
+    parsed
+        .tree
+        .validate_invariants()
+        .expect("WPT doctype tree preserves DOM invariants");
+
+    let document_children = parsed
+        .tree
+        .children(parsed.tree.document_node())
+        .expect("document is valid");
+    assert!(matches!(
+        parsed.tree.node_kind(document_children[0]),
+        Ok(NodeKind::DocumentType { name, .. }) if name == "html"
+    ));
+    let html = document_children[1];
+    let body = parsed.tree.children(html).expect("html is valid")[1];
+    assert_eq!(
+        parsed.tree.text_content(body),
+        Ok(Some("Hello".to_owned()))
+    );
 }
 
 #[test]
