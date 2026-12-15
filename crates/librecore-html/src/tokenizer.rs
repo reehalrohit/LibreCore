@@ -503,9 +503,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
 
     let mut public_id = None;
     let mut system_id = None;
-    if had_whitespace_after_name
-        && consume_doctype_keyword(characters, cursor, "public")
-    {
+    if had_whitespace_after_name && consume_doctype_keyword(characters, cursor, "public") {
         skip_whitespace(characters, cursor);
         public_id = parse_quoted_doctype_identifier(characters, cursor);
 
@@ -515,9 +513,7 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
                 system_id = parse_quoted_doctype_identifier(characters, cursor);
             }
         }
-    } else if had_whitespace_after_name
-        && consume_doctype_keyword(characters, cursor, "system")
-    {
+    } else if had_whitespace_after_name && consume_doctype_keyword(characters, cursor, "system") {
         skip_whitespace(characters, cursor);
         system_id = parse_quoted_doctype_identifier(characters, cursor);
     }
