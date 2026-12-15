@@ -4,8 +4,8 @@
 //! Inputs are selected from the tree-construction fixture at:
 //! https://github.com/web-platform-tests/wpt/blob/8adb609c3585f9bc439c437d771f60ba8ed5cde7/html/syntax/parsing/resources/tests1.dat
 //!
-//! This checks tokenizer output, selected DOM relationships, and four expected-document
-//! comparisons from the upstream fixture. It is an initial smoke harness, not the complete
+//! This checks tokenizer output, selected DOM relationships, and expected-document
+//! comparisons across the selected upstream cases. It is an initial smoke harness, not the complete
 //! html5lib/WPT fixture runner.
 
 use librecore_dom::{DomTree, NodeId, NodeKind};
