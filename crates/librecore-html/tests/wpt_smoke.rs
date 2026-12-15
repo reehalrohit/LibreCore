@@ -350,6 +350,39 @@ fn wpt_fixture_paragraph_end_tag_after_hr_reconstructs_a_paragraph() {
         .is_empty());
 }
 
+#[test]
+fn incomplete_tag_tokens_at_eof_do_not_create_or_close_dom_elements() {
+    let incomplete_start = parse_to_dom_tree("<p").expect("incomplete start tag parses safely");
+    incomplete_start
+        .validate_invariants()
+        .expect("incomplete start tag leaves a valid document");
+    let html = incomplete_start
+        .children(incomplete_start.document_node())
+        .expect("document is valid")[0];
+    let body = incomplete_start.children(html).expect("html is valid")[1];
+    assert!(incomplete_start
+        .children(body)
+        .expect("body is valid")
+        .is_empty());
+
+    let incomplete_end = parse_to_dom_tree("<p>content</p title='unfinished")
+        .expect("incomplete end tag parses safely");
+    incomplete_end
+        .validate_invariants()
+        .expect("incomplete end tag leaves a valid document");
+    let html = incomplete_end
+        .children(incomplete_end.document_node())
+        .expect("document is valid")[0];
+    let body = incomplete_end.children(html).expect("html is valid")[1];
+    let paragraphs = incomplete_end.children(body).expect("body is valid");
+    assert_eq!(paragraphs.len(), 1);
+    assert_eq!(incomplete_end.local_name(paragraphs[0]), Ok("p"));
+    assert_eq!(
+        incomplete_end.text_content(paragraphs[0]),
+        Ok(Some("content".to_owned()))
+    );
+}
+
 fn read_wpt_tree_cases(source: &str) -> Vec<(String, String)> {
     #[derive(Clone, Copy)]
     enum Section {
