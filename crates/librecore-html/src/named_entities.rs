@@ -2,7 +2,8 @@
 //! Generated from the HTML named character reference table.
 //!
 //! Source: https://html.spec.whatwg.org/multipage/named-characters.html
-//! Dataset mirror: https://github.com/w3c/html/blob/master/entities.json
+//! Dataset mirror: https://github.com/w3c/html/blob/2ef7a579bcfd2693b98df35f20e51dff60e3fbef/entities.json
+//! Dataset revision: 2ef7a579bcfd2693b98df35f20e51dff60e3fbef
 //! Includes semicolon-terminated names and legacy semicolonless aliases.
 
 pub(crate) const MAX_NAME_LENGTH: usize = 32;
