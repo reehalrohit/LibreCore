@@ -3197,4 +3197,68 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn script_double_escape_start_requires_an_exact_ascii_case_insensitive_name() {
+        assert_eq!(
+            tokenize("<script><!--<scriptx>one</scriptx>two</script><p>after</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!--<scriptx>one</scriptx>two".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn script_double_escaped_end_marker_only_returns_to_escaped_state() {
+        assert_eq!(
+            tokenize("<script><!--<script/>inner</script>still-inner</script><p>after</p>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "<!--<script/>inner</script>still-inner".to_owned()
+                },
+                Token::EndTag {
+                    name: "script".to_owned()
+                },
+                Token::StartTag {
+                    name: "p".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
 }
