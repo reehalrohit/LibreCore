@@ -18,6 +18,7 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Script-data escaped/double-escaped dash and dash-dash substates with end-marker regression tests; complete tokenizer conformance remains pending.
 - [x] Introduce explicit top-level Data, RCDATA, RAWTEXT, Script Data and Plaintext dispatch states with focused regression tests.
 - [x] Expand curated semicolon-terminated named character references and test attribute ambiguity for legacy semicolonless names.
+- [x] Consume arbitrarily long decimal and hexadecimal numeric references safely, replacing values that overflow the Unicode code-point accumulator with U+FFFD.
 - [x] Normalize CRLF and lone CR to LF and replace null input characters before tokenization.
 - [ ] Complete the WHATWG HTML tokenizer state machine, including script escaped/double-escaped states, tag/comment/doctype substates and the full named-reference table.
 - [x] Ignore self-closing flags on ordinary HTML elements while preserving void-element handling.
