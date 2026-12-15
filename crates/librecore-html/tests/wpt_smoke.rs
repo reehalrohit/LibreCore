@@ -166,7 +166,9 @@ fn wpt_fixture_doctype_token_is_retained_by_tokenizer() {
         tokenize("<!DOCTYPE html>"),
         vec![
             Token::Doctype {
-                name: "html".to_owned()
+                name: "html".to_owned(),
+                public_id: None,
+                system_id: None,
             },
             Token::Eof
         ]
@@ -185,6 +187,30 @@ fn wpt_fixture_doctype_token_is_retained_by_tokenizer() {
     assert_eq!(tree.local_name(children[1]), Ok("html"));
     tree.validate_invariants()
         .expect("doctype appears before the document element");
+}
+
+#[test]
+fn doctype_identifiers_survive_dom_construction() {
+    let tree = parse_to_dom_tree(
+        "<!DOCTYPE html PUBLIC \"-//Example//DTD HTML 4.01//EN\" \"https://example.test/html4.dtd\"><p>text</p>",
+    )
+    .expect("doctype with public and system identifiers parses");
+    let document_children = tree
+        .children(tree.document_node())
+        .expect("Document is valid");
+
+    assert!(matches!(
+        tree.node_kind(document_children[0]),
+        Ok(NodeKind::DocumentType {
+            name,
+            public_id: Some(public_id),
+            system_id: Some(system_id),
+        }) if name == "html"
+            && public_id == "-//Example//DTD HTML 4.01//EN"
+            && system_id == "https://example.test/html4.dtd"
+    ));
+    tree.validate_invariants()
+        .expect("doctype identifiers do not affect tree invariants");
 }
 
 #[test]
