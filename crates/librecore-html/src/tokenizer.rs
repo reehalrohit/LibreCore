@@ -117,7 +117,9 @@ pub fn tokenize(input: &str) -> Vec<Token> {
                 } else if is_bogus_comment_start(&characters, cursor) {
                     tokens.push(parse_bogus_comment(&characters, &mut cursor));
                 } else if is_end_tag_start(&characters, cursor) {
-                    tokens.push(parse_end_tag(&characters, &mut cursor));
+                    if let Some(token) = parse_end_tag(&characters, &mut cursor) {
+                        tokens.push(token);
+                    }
                 } else if is_start_tag_start(&characters, cursor) {
                     if let Some(token) = parse_start_tag(&characters, &mut cursor) {
                         // The self-closing flag on non-void HTML elements is not
@@ -441,7 +443,9 @@ fn consume_script_data(
     }
 
     if *cursor < characters.len() {
-        tokens.push(parse_end_tag(characters, cursor));
+        if let Some(token) = parse_end_tag(characters, cursor) {
+            tokens.push(token);
+        }
     }
 }
 
@@ -479,7 +483,9 @@ fn consume_special_text(
     }
 
     if *cursor < characters.len() {
-        tokens.push(parse_end_tag(characters, cursor));
+        if let Some(token) = parse_end_tag(characters, cursor) {
+            tokens.push(token);
+        }
     }
 }
 
@@ -996,7 +1002,7 @@ enum EndTagState {
 ///
 /// The public EndTag token has no attribute fields, but the tokenizer still tracks quoted
 /// values so a greater-than sign inside a quote cannot prematurely terminate the token.
-fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
+fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
     *cursor += 2;
     let mut name = String::new();
     let mut state = EndTagState::TagName;
@@ -1134,7 +1140,12 @@ fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
         }
     }
 
-    Token::EndTag { name }
+    if characters.get(cursor.saturating_sub(1)) == Some(&'>') {
+        Some(Token::EndTag { name })
+    } else {
+        // EOF before the closing delimiter discards the temporary end-tag token.
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1942,6 +1953,17 @@ mod tests {
                 Token::Eof
             ]
         );
+    }
+
+    #[test]
+    fn eof_discards_incomplete_end_tags() {
+        for input in ["</p", "</p title", "</p title='unfinished", "</p title=value"] {
+            assert_eq!(
+                tokenize(input),
+                vec![Token::Eof],
+                "incomplete end tag must be discarded at EOF: {input:?}"
+            );
+        }
     }
 
     #[test]
