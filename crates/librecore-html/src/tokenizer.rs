@@ -562,8 +562,8 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 }
                 _ => {
                     data.push('-');
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             },
             CommentState::Comment => match character {
@@ -598,8 +598,8 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                     state = CommentState::LessThanSignBangDashDash;
                 } else {
                     data.push('-');
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             }
             CommentState::LessThanSignBangDashDash => {
@@ -608,15 +608,15 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                     break;
                 }
                 data.push_str("--");
-                data.push(character);
-                state = CommentState::Comment;
+                state = CommentState::End;
+                *cursor -= 1;
             }
             CommentState::EndDash => match character {
                 '-' => state = CommentState::End,
                 _ => {
                     data.push('-');
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             },
             CommentState::End => match character {
@@ -628,8 +628,8 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 '-' => data.push('-'),
                 _ => {
                     data.push_str("--");
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             },
             CommentState::EndBang => match character {
@@ -643,8 +643,8 @@ fn parse_comment(characters: &[char], cursor: &mut usize) -> Token {
                 }
                 _ => {
                     data.push_str("--!");
-                    data.push(character);
                     state = CommentState::Comment;
+                    *cursor -= 1;
                 }
             },
         }
@@ -3179,6 +3179,45 @@ mod tests {
                 },
                 Token::Text {
                     data: "c-->".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn comment_less_than_bang_dash_dash_reconsumes_a_dash_in_end_state() {
+        assert_eq!(
+            tokenize("<!--a<!--->"),
+            vec![
+                Token::Comment {
+                    data: "a<!-----".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn comment_end_dash_reconsumes_input_in_comment_state() {
+        assert_eq!(
+            tokenize("<!--a--<b-->"),
+            vec![
+                Token::Comment {
+                    data: "a--<b".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn comment_end_bang_reconsumes_input_in_comment_state() {
+        assert_eq!(
+            tokenize("<!--a--!<b-->"),
+            vec![
+                Token::Comment {
+                    data: "a--!<b".to_owned()
                 },
                 Token::Eof
             ]
