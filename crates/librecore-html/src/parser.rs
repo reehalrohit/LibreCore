@@ -198,7 +198,7 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
             "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd",
         )
     });
-    let html_401_without_system = system_id.is_none_or(str::is_empty)
+    let html_401_without_system = system_id.map_or(true, str::is_empty)
         && HTML_401_PREFIXES
             .iter()
             .any(|prefix| ascii_starts_with(public_id, prefix));
@@ -1724,6 +1724,81 @@ mod tests {
                 .unwrap()
                 .mode,
             DocumentMode::Quirks
+        );
+    }
+
+    #[test]
+    fn classifies_the_full_legacy_quirks_identifier_families() {
+        let quirks_public_ids = [
+            "-//W3O//DTD W3 HTML Strict 3.0//EN//",
+            "-/W3C/DTD HTML 4.0 Transitional/EN",
+            "HTML",
+            "+//Silmaril//dtd html Pro v0r11 19970101//EN",
+            "-//AS//DTD HTML 3.0 asWedit + extensions//EN",
+            "-//AdvaSoft Ltd//DTD HTML 3.0 asWedit + extensions//EN",
+            "-//IETF//DTD HTML 2.0 Level 1//EN",
+            "-//IETF//DTD HTML 2.0 Strict//EN",
+            "-//IETF//DTD HTML 3.2 Final//EN",
+            "-//IETF//DTD HTML Strict Level 3//EN",
+            "-//Metrius//DTD Metrius Presentational//EN",
+            "-//Microsoft//DTD Internet Explorer 3.0 HTML//EN",
+            "-//Netscape Comm. Corp.//DTD Strict HTML//EN",
+            "-//O'Reilly and Associates//DTD HTML Extended Relaxed 1.0//EN",
+            "-//SQ//DTD HTML 2.0 HoTMetaL + extensions//EN",
+            "-//SoftQuad Software//DTD HoTMetaL PRO 6.0::19990601::extensions to HTML 4.0//EN",
+            "-//Spyglass//DTD HTML 2.0 Extended//EN",
+            "-//Sun Microsystems Corp.//DTD HotJava Strict HTML//EN",
+            "-//W3C//DTD HTML 3.2 Draft//EN",
+            "-//W3C//DTD HTML Experimental 970421//EN",
+            "-//W3C//DTD W3 HTML//EN",
+            "-//W3O//DTD W3 HTML 3.0//EN",
+            "-//WebTechs//DTD Mozilla HTML 2.0//EN",
+        ];
+
+        for public_id in quirks_public_ids {
+            let source = format!("<!doctype html PUBLIC \"{public_id}\"><p>x</p>");
+            assert_eq!(
+                parse_document(&source).unwrap().mode,
+                DocumentMode::Quirks,
+                "expected quirks for public identifier {public_id:?}"
+            );
+        }
+
+        let system_id =
+            "<!doctype html SYSTEM \"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd\">";
+        assert_eq!(
+            parse_document(system_id).unwrap().mode,
+            DocumentMode::Quirks
+        );
+    }
+
+    #[test]
+    fn distinguishes_html_401_empty_system_id_and_legacy_compat() {
+        for public_id in [
+            "-//W3C//DTD HTML 4.01 Frameset//EN",
+            "-//W3C//DTD HTML 4.01 Transitional//EN",
+        ] {
+            let missing_system = format!("<!doctype html PUBLIC \"{public_id}\">");
+            let empty_system = format!("<!doctype html PUBLIC \"{public_id}\" \"\">");
+            let present_system = format!("<!doctype html PUBLIC \"{public_id}\" \"legacy.dtd\">");
+
+            assert_eq!(parse_document(&missing_system).unwrap().mode, DocumentMode::Quirks);
+            assert_eq!(parse_document(&empty_system).unwrap().mode, DocumentMode::Quirks);
+            assert_eq!(
+                parse_document(&present_system).unwrap().mode,
+                DocumentMode::LimitedQuirks
+            );
+        }
+
+        assert_eq!(
+            parse_document("<!doctype html SYSTEM \"about:legacy-compat\">")
+                .unwrap()
+                .mode,
+            DocumentMode::NoQuirks
+        );
+        assert_eq!(
+            parse_document("<!doctype html SYSTEM \"\">").unwrap().mode,
+            DocumentMode::NoQuirks
         );
     }
 
