@@ -2964,6 +2964,7 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: Some("-public-only".to_owned()),
                     system_id: None,
+                    force_quirks: false,
                 },
                 Token::Eof
             ]
@@ -3006,6 +3007,7 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: None,
                     system_id: None,
+                    force_quirks: true,
                 },
                 Token::StartTag {
                     name: "p".to_owned(),
@@ -3067,6 +3069,7 @@ mod tests {
                     name: "html".to_owned(),
                     public_id: None,
                     system_id: None,
+                    force_quirks: false,
                 },
                 Token::Eof
             ]
