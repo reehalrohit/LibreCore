@@ -931,12 +931,29 @@ mod tests {
         first
             .append_child(Node::element("span", vec![Attribute::new("id", "nested")]))
             .expect("section accepts nested element");
-        document.append_child(first).expect("document accepts first element");
-        assert_eq!(document.get_element_by_id("target").and_then(|node| node.local_name().ok()), Some("section"));
-        assert_eq!(document.get_element_by_id("nested").and_then(|node| node.local_name().ok()), Some("span"));
+        document
+            .append_child(first)
+            .expect("document accepts first element");
+        assert_eq!(
+            document
+                .get_element_by_id("target")
+                .and_then(|node| node.local_name().ok()),
+            Some("section")
+        );
+        assert_eq!(
+            document
+                .get_element_by_id("nested")
+                .and_then(|node| node.local_name().ok()),
+            Some("span")
+        );
         assert_eq!(document.get_element_by_id("TARGET"), None);
         assert_eq!(document.get_element_by_id("missing"), None);
-        assert_eq!(second.get_element_by_id("target").and_then(|node| node.local_name().ok()), Some("div"));
+        assert_eq!(
+            second
+                .get_element_by_id("target")
+                .and_then(|node| node.local_name().ok()),
+            Some("div")
+        );
     }
 
     #[test]
