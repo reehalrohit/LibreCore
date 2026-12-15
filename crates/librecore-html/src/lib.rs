@@ -4,6 +4,7 @@
 //! The parser is intentionally a small, non-conforming foundation. It connects the limited
 //! tokenizer to the minimal DOM tree model; it is not a WHATWG HTML parser.
 
+mod named_entities;
 mod parser;
 mod tokenizer;
 
