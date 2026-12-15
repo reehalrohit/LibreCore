@@ -364,3 +364,14 @@ Line1<br>Line2<br>Line3<br>Line4
 |       <p>
 |         "Test"
 |         <u>
+
+#data
+<h1>Hello<h2>World
+#document
+| <html>
+|   <head>
+|   <body>
+|     <h1>
+|       "Hello"
+|     <h2>
+|       "World"
