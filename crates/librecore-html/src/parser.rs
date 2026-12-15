@@ -91,15 +91,25 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
         "-//W3C//DTD XHTML 1.0 Frameset//",
         "-//W3C//DTD XHTML 1.0 Transitional//",
     ];
-    if limited_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix)) {
+    if limited_prefixes
+        .iter()
+        .any(|prefix| ascii_starts_with(public_id, prefix))
+    {
         return DocumentMode::LimitedQuirks;
     }
     let html_401_prefixes = [
         "-//W3C//DTD HTML 4.01 Frameset//",
         "-//W3C//DTD HTML 4.01 Transitional//",
     ];
-    if html_401_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix)) {
-        return if system_id.is_some() { DocumentMode::LimitedQuirks } else { DocumentMode::Quirks };
+    if html_401_prefixes
+        .iter()
+        .any(|prefix| ascii_starts_with(public_id, prefix))
+    {
+        return if system_id.is_some() {
+            DocumentMode::LimitedQuirks
+        } else {
+            DocumentMode::Quirks
+        };
     }
     let quirks_prefixes = [
         "-//W3C//DTD HTML 3",
@@ -113,8 +123,13 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
         "-//IETF//DTD HTML",
     ];
     if public_id.eq_ignore_ascii_case("HTML")
-        || quirks_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix))
-        || system_id.as_deref().is_some_and(|identifier| identifier.eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"))
+        || quirks_prefixes
+            .iter()
+            .any(|prefix| ascii_starts_with(public_id, prefix))
+        || system_id.as_deref().is_some_and(|identifier| {
+            identifier
+                .eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")
+        })
     {
         DocumentMode::Quirks
     } else {
@@ -123,7 +138,9 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
 }
 
 fn ascii_starts_with(value: &str, prefix: &str) -> bool {
-    value.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    value
+        .get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
 
 /// The deliberately supported tree-construction insertion modes.
@@ -1602,17 +1619,46 @@ mod tests {
 
     #[test]
     fn classifies_document_mode_for_missing_and_modern_doctypes() {
-        assert_eq!(parse_document("<p>missing</p>").unwrap().mode, DocumentMode::Quirks);
-        assert_eq!(parse_document("<!doctype html><p>modern</p>").unwrap().mode, DocumentMode::NoQuirks);
-        assert_eq!(parse_document("<!doctype svg><p>other</p>").unwrap().mode, DocumentMode::Quirks);
-        assert_eq!(parse_document("<!doctype html PUBLIC invalid><p>bad</p>").unwrap().mode, DocumentMode::Quirks);
+        assert_eq!(
+            parse_document("<p>missing</p>").unwrap().mode,
+            DocumentMode::Quirks
+        );
+        assert_eq!(
+            parse_document("<!doctype html><p>modern</p>").unwrap().mode,
+            DocumentMode::NoQuirks
+        );
+        assert_eq!(
+            parse_document("<!doctype svg><p>other</p>").unwrap().mode,
+            DocumentMode::Quirks
+        );
+        assert_eq!(
+            parse_document("<!doctype html PUBLIC invalid><p>bad</p>")
+                .unwrap()
+                .mode,
+            DocumentMode::Quirks
+        );
     }
 
     #[test]
     fn classifies_supported_legacy_transitional_doctypes() {
-        assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">").unwrap().mode, DocumentMode::LimitedQuirks);
-        assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\">").unwrap().mode, DocumentMode::Quirks);
-        assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\">").unwrap().mode, DocumentMode::LimitedQuirks);
+        assert_eq!(
+            parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">")
+                .unwrap()
+                .mode,
+            DocumentMode::LimitedQuirks
+        );
+        assert_eq!(
+            parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\">")
+                .unwrap()
+                .mode,
+            DocumentMode::Quirks
+        );
+        assert_eq!(
+            parse_document("<!doctype html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\">")
+                .unwrap()
+                .mode,
+            DocumentMode::LimitedQuirks
+        );
     }
 
     #[test]
