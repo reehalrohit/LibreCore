@@ -811,15 +811,25 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(ch
         return None;
     }
 
-    let digits: String = characters[digits_start..cursor].iter().collect();
-    let code_point = u32::from_str_radix(&digits, radix).ok()?;
+    // Accumulate without stopping at integer overflow. HTML consumes the complete digit
+    // sequence and replaces values outside the Unicode range with U+FFFD; treating overflow as
+    // an unrecognized reference would incorrectly preserve the source spelling as literal text.
+    let code_point = characters[digits_start..cursor]
+        .iter()
+        .try_fold(0u32, |value, character| {
+            let digit = character.to_digit(radix)?;
+            value.checked_mul(radix)?.checked_add(digit)
+        });
     // HTML permits a missing semicolon after a numeric character reference.
     let next_cursor = if characters.get(cursor) == Some(&';') {
         cursor + 1
     } else {
         cursor
     };
-    Some((decode_numeric_code_point(code_point), next_cursor))
+    Some((
+        code_point.map_or('\u{fffd}', decode_numeric_code_point),
+        next_cursor,
+    ))
 }
 
 /// Applies the HTML numeric-character-reference replacement rules.
@@ -1515,6 +1525,19 @@ mod tests {
             vec![
                 Token::Text {
                     data: "\u{fffd} \u{fffd} \u{fffd}".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn replaces_numeric_references_whose_values_overflow_u32() {
+        assert_eq!(
+            tokenize("large decimal &#999999999999999999999999999; and hex &#xFFFFFFFFFFFFFFFFFFFF;"),
+            vec![
+                Token::Text {
+                    data: "large decimal \u{fffd} and hex \u{fffd}".to_owned()
                 },
                 Token::Eof
             ]
