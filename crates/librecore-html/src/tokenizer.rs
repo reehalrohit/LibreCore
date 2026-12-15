@@ -865,6 +865,14 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     state = TagState::AfterAttributeName;
                 }
                 '/' => {
+                    push_tag_attribute(
+                        &mut attributes,
+                        &attribute_name,
+                        attribute_has_value.then(|| attribute_value.clone()),
+                    );
+                    attribute_name.clear();
+                    attribute_value.clear();
+                    attribute_has_value = false;
                     *cursor += 1;
                     state = TagState::SelfClosingStartTag;
                 }
@@ -980,7 +988,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     push_tag_attribute(
                         &mut attributes,
                         &attribute_name,
-                        Some(decode_character_references(&attribute_value, true)),
+                        Some(attribute_value.clone()),
                     );
                     attribute_name.clear();
                     attribute_value.clear();
@@ -992,7 +1000,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     push_tag_attribute(
                         &mut attributes,
                         &attribute_name,
-                        Some(decode_character_references(&attribute_value, true)),
+                        Some(attribute_value.clone()),
                     );
                     *cursor += 1;
                     return Some(Token::StartTag {
@@ -1011,7 +1019,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     push_tag_attribute(
                         &mut attributes,
                         &attribute_name,
-                        Some(decode_character_references(&attribute_value, true)),
+                        Some(attribute_value.clone()),
                     );
                     attribute_name.clear();
                     attribute_value.clear();
@@ -1023,7 +1031,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     push_tag_attribute(
                         &mut attributes,
                         &attribute_name,
-                        Some(decode_character_references(&attribute_value, true)),
+                        Some(attribute_value.clone()),
                     );
                     attribute_name.clear();
                     attribute_value.clear();
@@ -1035,7 +1043,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     push_tag_attribute(
                         &mut attributes,
                         &attribute_name,
-                        Some(decode_character_references(&attribute_value, true)),
+                        Some(attribute_value.clone()),
                     );
                     *cursor += 1;
                     return Some(Token::StartTag {
@@ -1048,7 +1056,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     push_tag_attribute(
                         &mut attributes,
                         &attribute_name,
-                        Some(decode_character_references(&attribute_value, true)),
+                        Some(attribute_value.clone()),
                     );
                     attribute_name.clear();
                     attribute_value.clear();
