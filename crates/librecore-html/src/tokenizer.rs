@@ -743,26 +743,165 @@ fn parse_quoted_doctype_identifier(characters: &[char], cursor: &mut usize) -> O
     Some(identifier)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EndTagState {
+    TagName,
+    BeforeAttributeName,
+    AttributeName,
+    AfterAttributeName,
+    BeforeAttributeValue,
+    AttributeValueDoubleQuoted,
+    AttributeValueSingleQuoted,
+    AttributeValueUnquoted,
+    AfterAttributeValueQuoted,
+    SelfClosingStartTag,
+}
+
+/// Consumes an end tag, including its ignored attribute-like tail.
+///
+/// The public EndTag token has no attribute fields, but the tokenizer still tracks quoted
+/// values so a greater-than sign inside a quote cannot prematurely terminate the token.
 fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Token {
     *cursor += 2;
-    skip_whitespace(characters, cursor);
-    let start = *cursor;
+    let mut name = String::new();
+    let mut state = EndTagState::TagName;
 
-    while *cursor < characters.len()
-        && !is_html_whitespace(characters[*cursor])
-        && !matches!(characters[*cursor], '/' | '>')
-    {
-        *cursor += 1;
+    while let Some(character) = characters.get(*cursor).copied() {
+        match state {
+            EndTagState::TagName => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = EndTagState::BeforeAttributeName;
+                }
+                '/' => {
+                    *cursor += 1;
+                    state = EndTagState::SelfClosingStartTag;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => {
+                    name.push(character.to_ascii_lowercase());
+                    *cursor += 1;
+                }
+            },
+            EndTagState::BeforeAttributeName => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '/' => {
+                    *cursor += 1;
+                    state = EndTagState::SelfClosingStartTag;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => {
+                    state = EndTagState::AttributeName;
+                }
+            },
+            EndTagState::AttributeName => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = EndTagState::AfterAttributeName;
+                }
+                '/' => {
+                    *cursor += 1;
+                    state = EndTagState::SelfClosingStartTag;
+                }
+                '=' => {
+                    *cursor += 1;
+                    state = EndTagState::BeforeAttributeValue;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => *cursor += 1,
+            },
+            EndTagState::AfterAttributeName => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '/' => {
+                    *cursor += 1;
+                    state = EndTagState::SelfClosingStartTag;
+                }
+                '=' => {
+                    *cursor += 1;
+                    state = EndTagState::BeforeAttributeValue;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = EndTagState::BeforeAttributeName,
+            },
+            EndTagState::BeforeAttributeValue => match character {
+                value if is_html_whitespace(value) => *cursor += 1,
+                '"' => {
+                    *cursor += 1;
+                    state = EndTagState::AttributeValueDoubleQuoted;
+                }
+                '\'' => {
+                    *cursor += 1;
+                    state = EndTagState::AttributeValueSingleQuoted;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = EndTagState::AttributeValueUnquoted,
+            },
+            EndTagState::AttributeValueDoubleQuoted => {
+                *cursor += 1;
+                if character == '"' {
+                    state = EndTagState::AfterAttributeValueQuoted;
+                }
+            }
+            EndTagState::AttributeValueSingleQuoted => {
+                *cursor += 1;
+                if character == '\'' {
+                    state = EndTagState::AfterAttributeValueQuoted;
+                }
+            }
+            EndTagState::AttributeValueUnquoted => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = EndTagState::BeforeAttributeName;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => *cursor += 1,
+            },
+            EndTagState::AfterAttributeValueQuoted => match character {
+                value if is_html_whitespace(value) => {
+                    *cursor += 1;
+                    state = EndTagState::BeforeAttributeName;
+                }
+                '/' => {
+                    *cursor += 1;
+                    state = EndTagState::SelfClosingStartTag;
+                }
+                '>' => {
+                    *cursor += 1;
+                    break;
+                }
+                _ => state = EndTagState::BeforeAttributeName,
+            },
+            EndTagState::SelfClosingStartTag => {
+                if character == '>' {
+                    *cursor += 1;
+                    break;
+                }
+                state = EndTagState::BeforeAttributeName;
+            }
+        }
     }
 
-    let name = characters[start..*cursor]
-        .iter()
-        .collect::<String>()
-        .to_ascii_lowercase();
-
-    skip_until_tag_end(characters, cursor);
     Token::EndTag { name }
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TagState {
@@ -1569,6 +1708,30 @@ mod tests {
                 },
                 Token::EndTag {
                     name: "p".to_owned()
+                },
+                Token::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn end_tag_quoted_attribute_tail_does_not_close_at_embedded_greater_than() {
+        assert_eq!(
+            tokenize("</p data='x>y'><b>after</b>"),
+            vec![
+                Token::EndTag {
+                    name: "p".to_owned()
+                },
+                Token::StartTag {
+                    name: "b".to_owned(),
+                    attributes: vec![],
+                    self_closing: false
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::EndTag {
+                    name: "b".to_owned()
                 },
                 Token::Eof
             ]
