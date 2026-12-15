@@ -963,6 +963,20 @@ fn parse_doctype(characters: &[char], cursor: &mut usize) -> Token {
 
     if !closed {
         force_quirks = true;
+        // The tokenizer appends identifier characters directly to the current token
+        // while inside a quoted identifier. Preserve that partial value on EOF even
+        // though the closing quote was never encountered.
+        match state {
+            DoctypeState::PublicIdentifierDoubleQuoted
+            | DoctypeState::PublicIdentifierSingleQuoted => {
+                public_id = Some(identifier);
+            }
+            DoctypeState::SystemIdentifierDoubleQuoted
+            | DoctypeState::SystemIdentifierSingleQuoted => {
+                system_id = Some(identifier);
+            }
+            _ => {}
+        }
     }
 
     Token::Doctype {
@@ -3078,6 +3092,34 @@ mod tests {
                 "expected force-quirks for {source:?}, got {tokens:?}"
             );
         }
+    }
+
+    #[test]
+    fn unterminated_quoted_doctype_identifiers_preserve_their_partial_values() {
+        assert_eq!(
+            tokenize("<!doctype html PUBLIC \"public-part"),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: Some("public-part".to_owned()),
+                    system_id: None,
+                    force_quirks: true,
+                },
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            tokenize("<!doctype html SYSTEM 'system-part"),
+            vec![
+                Token::Doctype {
+                    name: "html".to_owned(),
+                    public_id: None,
+                    system_id: Some("system-part".to_owned()),
+                    force_quirks: true,
+                },
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
