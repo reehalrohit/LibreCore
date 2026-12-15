@@ -789,7 +789,6 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
     let mut attribute_name = String::new();
     let mut attribute_value = String::new();
     let mut attribute_has_value = false;
-    let mut self_closing = false;
     let mut state = TagState::TagName;
 
     loop {
@@ -1063,11 +1062,10 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
             TagState::SelfClosingStartTag => {
                 if character == '>' {
                     *cursor += 1;
-                    self_closing = true;
                     return Some(Token::StartTag {
                         name,
                         attributes,
-                        self_closing,
+                        self_closing: true,
                     });
                 }
                 state = TagState::BeforeAttributeName;
@@ -1220,10 +1218,6 @@ fn decode_numeric_code_point(code_point: u32) -> char {
 /// Returns true for the five whitespace characters recognized by HTML tokenization.
 fn is_html_whitespace(character: char) -> bool {
     matches!(character as u32, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
-}
-
-fn is_tag_name_character(character: char) -> bool {
-    !is_html_whitespace(character) && !matches!(character, '/' | '>')
 }
 
 fn skip_whitespace(characters: &[char], cursor: &mut usize) {
