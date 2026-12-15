@@ -7,6 +7,25 @@ use librecore_dom::{Attribute as DomAttribute, DomError, DomTree, Node, NodeId, 
 
 use crate::tokenizer::{tokenize, Token};
 
+/// The document compatibility mode selected from the supported doctype subset.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DocumentMode {
+    /// Standards mode.
+    NoQuirks,
+    /// Quirks mode for missing, malformed or legacy doctypes.
+    Quirks,
+    /// Limited-quirks mode for the supported transitional doctypes.
+    LimitedQuirks,
+}
+
+/// A parsed DOM tree together with its selected document compatibility mode.
+#[derive(Debug)]
+pub struct ParsedDocument {
+    /// The arena-backed document tree.
+    pub tree: DomTree,
+    /// The compatibility mode selected by the limited doctype classifier.
+    pub mode: DocumentMode,
+}
 /// Parses an HTML source string into the legacy owned-node representation.
 ///
 /// The arena-backed parser is the single tree builder. This function converts its validated
@@ -33,8 +52,77 @@ pub fn parse_tokens(tokens: &[Token]) -> Node {
 /// This parallel entry point uses the same limited tokenizer and recovery rules as the legacy
 /// parser. It returns an error if the DOM arena rejects an operation or exhausts its identifiers.
 pub fn parse_to_dom_tree(input: &str) -> Result<DomTree, DomError> {
+    parse_document(input).map(|document| document.tree)
+}
+
+/// Parses HTML and returns the DOM tree with its selected compatibility mode.
+///
+/// The classifier covers missing/forced-quirks doctypes, non-HTML names and a focused set of
+/// legacy W3C transitional identifiers. It is not yet the complete WHATWG quirks-mode algorithm.
+pub fn parse_document(input: &str) -> Result<ParsedDocument, DomError> {
     let tokens = tokenize(input);
-    parse_tokens_to_dom_tree(&tokens)
+    parse_tokens_to_document(&tokens)
+}
+
+/// Builds a parsed document and classifies its compatibility mode from an existing token stream.
+pub fn parse_tokens_to_document(tokens: &[Token]) -> Result<ParsedDocument, DomError> {
+    let mode = determine_document_mode(tokens);
+    let tree = parse_tokens_to_dom_tree(tokens)?;
+    Ok(ParsedDocument { tree, mode })
+}
+
+fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
+    let first_significant = tokens.iter().find(|token| match token {
+        Token::Comment { .. } => false,
+        Token::Text { data } if data.chars().all(is_html_whitespace) => false,
+        Token::Eof => false,
+        _ => true,
+    });
+
+    let Some(Token::Doctype { name, public_id, system_id, force_quirks }) = first_significant else {
+        return DocumentMode::Quirks;
+    };
+    if *force_quirks || !name.eq_ignore_ascii_case("html") {
+        return DocumentMode::Quirks;
+    }
+    let public_id = public_id.as_deref().unwrap_or_default();
+    let limited_prefixes = [
+        "-//W3C//DTD XHTML 1.0 Frameset//",
+        "-//W3C//DTD XHTML 1.0 Transitional//",
+    ];
+    if limited_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix)) {
+        return DocumentMode::LimitedQuirks;
+    }
+    let html_401_prefixes = [
+        "-//W3C//DTD HTML 4.01 Frameset//",
+        "-//W3C//DTD HTML 4.01 Transitional//",
+    ];
+    if html_401_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix)) {
+        return if system_id.is_some() { DocumentMode::LimitedQuirks } else { DocumentMode::Quirks };
+    }
+    let quirks_prefixes = [
+        "-//W3C//DTD HTML 3",
+        "-//W3C//DTD HTML 4.0 Frameset//",
+        "-//W3C//DTD HTML 4.0 Transitional//",
+        "-//W3C//DTD HTML 4.0//",
+        "-//IETF//DTD HTML 2.0",
+        "-//IETF//DTD HTML 3.0",
+        "-//IETF//DTD HTML 3.2",
+        "-//IETF//DTD HTML 4.0",
+        "-//IETF//DTD HTML",
+        "HTML",
+    ];
+    if quirks_prefixes.iter().any(|prefix| ascii_starts_with(public_id, prefix))
+        || system_id.as_deref().is_some_and(|identifier| identifier.eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"))
+    {
+        DocumentMode::Quirks
+    } else {
+        DocumentMode::NoQuirks
+    }
+}
+
+fn ascii_starts_with(value: &str, prefix: &str) -> bool {
+    value.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
 
 /// The deliberately supported tree-construction insertion modes.
@@ -1511,6 +1599,20 @@ mod tests {
         element_named(html_element(document), "body")
     }
 
+    #[test]
+    fn classifies_document_mode_for_missing_and_modern_doctypes() {
+        assert_eq!(parse_document("<p>missing</p>").unwrap().mode, DocumentMode::Quirks);
+        assert_eq!(parse_document("<!doctype html><p>modern</p>").unwrap().mode, DocumentMode::NoQuirks);
+        assert_eq!(parse_document("<!doctype svg><p>other</p>").unwrap().mode, DocumentMode::Quirks);
+        assert_eq!(parse_document("<!doctype html PUBLIC invalid><p>bad</p>").unwrap().mode, DocumentMode::Quirks);
+    }
+
+    #[test]
+    fn classifies_supported_legacy_transitional_doctypes() {
+        assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">").unwrap().mode, DocumentMode::LimitedQuirks);
+        assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\">").unwrap().mode, DocumentMode::Quirks);
+        assert_eq!(parse_document("<!doctype html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\">").unwrap().mode, DocumentMode::LimitedQuirks);
+    }
     #[test]
     fn select_option_and_optgroup_elements_close_in_the_right_order() {
         let document = parse(
