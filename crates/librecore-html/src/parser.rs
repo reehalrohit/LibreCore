@@ -89,54 +89,121 @@ fn determine_document_mode(tokens: &[Token]) -> DocumentMode {
     else {
         return DocumentMode::Quirks;
     };
+
     if *force_quirks || !name.eq_ignore_ascii_case("html") {
         return DocumentMode::Quirks;
     }
+
     let public_id = public_id.as_deref().unwrap_or_default();
-    let limited_prefixes = [
+    let system_id = system_id.as_deref();
+
+    // WHATWG HTML Standard: the limited-quirks checks precede the quirks checks.
+    const LIMITED_QUIRKS_PREFIXES: &[&str] = &[
         "-//W3C//DTD XHTML 1.0 Frameset//",
         "-//W3C//DTD XHTML 1.0 Transitional//",
     ];
-    if limited_prefixes
+    if LIMITED_QUIRKS_PREFIXES
         .iter()
         .any(|prefix| ascii_starts_with(public_id, prefix))
     {
         return DocumentMode::LimitedQuirks;
     }
-    let html_401_prefixes = [
+
+    const HTML_401_PREFIXES: &[&str] = &[
         "-//W3C//DTD HTML 4.01 Frameset//",
         "-//W3C//DTD HTML 4.01 Transitional//",
     ];
-    if html_401_prefixes
+    if HTML_401_PREFIXES
         .iter()
         .any(|prefix| ascii_starts_with(public_id, prefix))
     {
-        return if system_id.is_some() {
+        return if system_id.is_some_and(|identifier| !identifier.is_empty()) {
             DocumentMode::LimitedQuirks
         } else {
             DocumentMode::Quirks
         };
     }
-    let quirks_prefixes = [
-        "-//W3C//DTD HTML 3",
+
+    const LEGACY_QUIRKS_PUBLIC_IDS: &[&str] = &[
+        "-//W3O//DTD W3 HTML Strict 3.0//EN//",
+        "-/W3C/DTD HTML 4.0 Transitional/EN",
+        "HTML",
+    ];
+    const QUIRKS_PUBLIC_ID_PREFIXES: &[&str] = &[
+        "+//Silmaril//dtd html Pro v0r11 19970101//",
+        "-//AS//DTD HTML 3.0 asWedit + extensions//",
+        "-//AdvaSoft Ltd//DTD HTML 3.0 asWedit + extensions//",
+        "-//IETF//DTD HTML 2.0 Level 1//",
+        "-//IETF//DTD HTML 2.0 Level 2//",
+        "-//IETF//DTD HTML 2.0 Strict Level 1//",
+        "-//IETF//DTD HTML 2.0 Strict Level 2//",
+        "-//IETF//DTD HTML 2.0 Strict//",
+        "-//IETF//DTD HTML 2.0//",
+        "-//IETF//DTD HTML 2.1E//",
+        "-//IETF//DTD HTML 3.0//",
+        "-//IETF//DTD HTML 3.2 Final//",
+        "-//IETF//DTD HTML 3.2//",
+        "-//IETF//DTD HTML 3//",
+        "-//IETF//DTD HTML Level 0//",
+        "-//IETF//DTD HTML Level 1//",
+        "-//IETF//DTD HTML Level 2//",
+        "-//IETF//DTD HTML Level 3//",
+        "-//IETF//DTD HTML Strict Level 0//",
+        "-//IETF//DTD HTML Strict Level 1//",
+        "-//IETF//DTD HTML Strict Level 2//",
+        "-//IETF//DTD HTML Strict Level 3//",
+        "-//IETF//DTD HTML Strict//",
+        "-//IETF//DTD HTML//",
+        "-//Metrius//DTD Metrius Presentational//",
+        "-//Microsoft//DTD Internet Explorer 2.0 HTML Strict//",
+        "-//Microsoft//DTD Internet Explorer 2.0 HTML//",
+        "-//Microsoft//DTD Internet Explorer 2.0 Tables//",
+        "-//Microsoft//DTD Internet Explorer 3.0 HTML Strict//",
+        "-//Microsoft//DTD Internet Explorer 3.0 HTML//",
+        "-//Microsoft//DTD Internet Explorer 3.0 Tables//",
+        "-//Netscape Comm. Corp.//DTD HTML//",
+        "-//Netscape Comm. Corp.//DTD Strict HTML//",
+        "-//O'Reilly and Associates//DTD HTML 2.0//",
+        "-//O'Reilly and Associates//DTD HTML Extended 1.0//",
+        "-//O'Reilly and Associates//DTD HTML Extended Relaxed 1.0//",
+        "-//SQ//DTD HTML 2.0 HoTMetaL + extensions//",
+        "-//SoftQuad Software//DTD HoTMetaL PRO 6.0::19990601::extensions to HTML 4.0//",
+        "-//SoftQuad//DTD HoTMetaL PRO 4.0::19971010::extensions to HTML 4.0//",
+        "-//Spyglass//DTD HTML 2.0 Extended//",
+        "-//Sun Microsystems Corp.//DTD HotJava HTML//",
+        "-//Sun Microsystems Corp.//DTD HotJava Strict HTML//",
+        "-//W3C//DTD HTML 3 1995-03-24//",
+        "-//W3C//DTD HTML 3.2 Draft//",
+        "-//W3C//DTD HTML 3.2 Final//",
+        "-//W3C//DTD HTML 3.2//",
+        "-//W3C//DTD HTML 3.2S Draft//",
         "-//W3C//DTD HTML 4.0 Frameset//",
         "-//W3C//DTD HTML 4.0 Transitional//",
-        "-//W3C//DTD HTML 4.0//",
-        "-//IETF//DTD HTML 2.0",
-        "-//IETF//DTD HTML 3.0",
-        "-//IETF//DTD HTML 3.2",
-        "-//IETF//DTD HTML 4.0",
-        "-//IETF//DTD HTML",
+        "-//W3C//DTD HTML Experimental 19960712//",
+        "-//W3C//DTD HTML Experimental 970421//",
+        "-//W3C//DTD W3 HTML//",
+        "-//W3O//DTD W3 HTML 3.0//",
+        "-//WebTechs//DTD Mozilla HTML 2.0//",
+        "-//WebTechs//DTD Mozilla HTML//",
     ];
-    if public_id.eq_ignore_ascii_case("HTML")
-        || quirks_prefixes
+
+    let legacy_public_id = LEGACY_QUIRKS_PUBLIC_IDS
+        .iter()
+        .any(|identifier| public_id.eq_ignore_ascii_case(identifier));
+    let legacy_public_prefix = QUIRKS_PUBLIC_ID_PREFIXES
+        .iter()
+        .any(|prefix| ascii_starts_with(public_id, prefix));
+    let legacy_system_id = system_id.is_some_and(|identifier| {
+        identifier.eq_ignore_ascii_case(
+            "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd",
+        )
+    });
+    let html_401_without_system = system_id.is_none_or(str::is_empty)
+        && HTML_401_PREFIXES
             .iter()
-            .any(|prefix| ascii_starts_with(public_id, prefix))
-        || system_id.as_deref().is_some_and(|identifier| {
-            identifier
-                .eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")
-        })
-    {
+            .any(|prefix| ascii_starts_with(public_id, prefix));
+
+    if legacy_public_id || legacy_public_prefix || legacy_system_id || html_401_without_system {
         DocumentMode::Quirks
     } else {
         DocumentMode::NoQuirks
