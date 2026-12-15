@@ -272,11 +272,7 @@ fn consume_script_data(
                 }
             }
             ScriptDataMode::LessThanSign => match character {
-                '/' if is_appropriate_special_end_tag(
-                    characters,
-                    cursor.saturating_sub(1),
-                    tag_name,
-                ) => {
+                '/' if is_appropriate_special_end_tag(characters, *cursor - 1, tag_name) => {
                     *cursor -= 1;
                     break;
                 }
@@ -343,11 +339,7 @@ fn consume_script_data(
                 }
             },
             ScriptDataMode::EscapedLessThanSign => match character {
-                '/' if is_appropriate_special_end_tag(
-                    characters,
-                    cursor.saturating_sub(1),
-                    tag_name,
-                ) => {
+                '/' if is_appropriate_special_end_tag(characters, *cursor - 1, tag_name) => {
                     *cursor -= 1;
                     break;
                 }
