@@ -138,12 +138,25 @@ pub struct Node {
     children: Vec<Node>,
 }
 
+impl Drop for Node {
+    fn drop(&mut self) {
+        if self.children.is_empty() {
+            return;
+        }
+        let mut stack = std::mem::take(&mut self.children);
+        while let Some(mut node) = stack.pop() {
+            stack.append(&mut node.children);
+        }
+    }
+}
+
 fn append_descendant_text(node: &Node, output: &mut String) {
-    for child in &node.children {
-        match &child.kind {
+    let mut stack: Vec<&Node> = node.children.iter().rev().collect();
+    while let Some(current) = stack.pop() {
+        match &current.kind {
             NodeKind::Text { data } => output.push_str(data),
             NodeKind::Element { .. } | NodeKind::Document | NodeKind::DocumentFragment => {
-                append_descendant_text(child, output);
+                stack.extend(current.children.iter().rev());
             }
             NodeKind::Comment { .. } | NodeKind::DocumentType { .. } => {}
         }
@@ -319,40 +332,46 @@ impl Node {
     /// Removes empty descendant Text nodes and merges adjacent Text siblings.
     ///
     /// The first Text node in each adjacent run is retained. Comments and Elements separate
-    /// runs; nested Elements are normalized recursively. A Text or Comment root is unchanged.
+    /// runs; nested Elements, Documents, and DocumentFragments are normalized recursively.
+    /// Text, Comment, and DocumentType roots are unchanged.
     pub fn normalize(&mut self) {
-        for child in &mut self.children {
-            child.normalize();
-        }
+        // Text nodes never have children, so normalizing a parent's child list before pushing
+        // remaining children onto the traversal stack yields the exact same tree as post-order.
+        let mut stack: Vec<&mut Node> = vec![self];
+        while let Some(current) = stack.pop() {
+            if !current.children.is_empty() {
+                let mut normalized: Vec<Node> = Vec::with_capacity(current.children.len());
+                for child in current.children.drain(..) {
+                    if matches!(&child.kind, NodeKind::Text { data } if data.is_empty()) {
+                        continue;
+                    }
 
-        let mut normalized: Vec<Node> = Vec::with_capacity(self.children.len());
-        for child in self.children.drain(..) {
-            if matches!(&child.kind, NodeKind::Text { data } if data.is_empty()) {
-                continue;
-            }
+                    if let Some(previous) = normalized.last_mut() {
+                        if let (
+                            NodeKind::Text {
+                                data: previous_data,
+                            },
+                            NodeKind::Text { data },
+                        ) = (&mut previous.kind, &child.kind)
+                        {
+                            previous_data.push_str(data);
+                            continue;
+                        }
+                    }
 
-            if let Some(previous) = normalized.last_mut() {
-                if let (
-                    NodeKind::Text {
-                        data: previous_data,
-                    },
-                    NodeKind::Text { data },
-                ) = (&mut previous.kind, &child.kind)
-                {
-                    previous_data.push_str(data);
-                    continue;
+                    normalized.push(child);
                 }
+                current.children = normalized;
+                stack.extend(current.children.iter_mut().rev());
             }
-
-            normalized.push(child);
         }
-        self.children = normalized;
     }
 
     /// Returns this node's text content.
     ///
-    /// Element nodes concatenate descendant text nodes in tree order, excluding comments.
-    /// Text and comment nodes return their own data. Document nodes return ```None```.
+    /// Element and DocumentFragment nodes concatenate descendant text nodes in tree order,
+    /// excluding comments. Text and comment nodes return their own data. Document and
+    /// DocumentType nodes return `None`.
     pub fn text_content(&self) -> Option<String> {
         match &self.kind {
             NodeKind::Document | NodeKind::DocumentType { .. } => None,
@@ -376,7 +395,8 @@ impl Node {
             if let NodeKind::Element { attributes, .. } = &node.kind {
                 if attributes
                     .iter()
-                    .any(|attribute| attribute.name == "id" && attribute.value == id)
+                    .find(|attribute| attribute.name == "id")
+                    .is_some_and(|attribute| attribute.value == id)
                 {
                     return Some(node);
                 }
@@ -438,8 +458,7 @@ impl Node {
 
     /// Appends a child to a Document, DocumentFragment or Element node.
     ///
-    /// This implements only the basic container rule. Full DOM hierarchy constraints and HTML
-    /// tree-construction rules will be implemented in later stages.
+    /// Enforces the Document child sequence rules and DocumentFragment splice semantics.
     pub fn append_child(&mut self, child: Node) -> Result<(), DomError> {
         self.insert_child(self.children.len(), child)
     }
@@ -457,8 +476,9 @@ impl Node {
             return Err(DomError::IndexOutOfBounds);
         }
 
+        let mut child = child;
         let inserted = if matches!(child.kind, NodeKind::DocumentFragment) {
-            child.children
+            std::mem::take(&mut child.children)
         } else {
             vec![child]
         };
@@ -478,15 +498,24 @@ impl Node {
 
     /// Replaces the child at the given index and returns the detached previous child.
     ///
-    /// Document replacements are validated before mutation: only comments and a single element
-    /// are permitted as children. Element parents reject Document nodes.
+    /// Document replacements are validated before mutation: only comments, at most one
+    /// DocumentType before the document element, and at most one element are permitted.
+    /// Element parents reject Document and DocumentType nodes.
     pub fn replace_child(&mut self, index: usize, child: Node) -> Result<Node, DomError> {
+        let is_container = matches!(
+            self.kind,
+            NodeKind::Document | NodeKind::Element { .. } | NodeKind::DocumentFragment
+        );
+        if !is_container {
+            return Err(DomError::ChildrenNotAllowed);
+        }
         if index >= self.children.len() {
             return Err(DomError::IndexOutOfBounds);
         }
 
+        let mut child = child;
         let inserted = if matches!(child.kind, NodeKind::DocumentFragment) {
-            child.children
+            std::mem::take(&mut child.children)
         } else {
             vec![child]
         };
@@ -1085,5 +1114,35 @@ mod tests {
             text.append_child(Node::comment("not allowed")),
             Err(DomError::ChildrenNotAllowed)
         );
+        assert_eq!(
+            text.replace_child(0, Node::comment("not allowed")),
+            Err(DomError::ChildrenNotAllowed)
+        );
+    }
+
+    #[test]
+    fn owned_get_element_by_id_matches_only_first_id_attribute() {
+        let div = Node::element(
+            "div",
+            vec![
+                Attribute::new("id", "first"),
+                Attribute::new("id", "second"),
+            ],
+        );
+        assert!(div.get_element_by_id("first").is_some());
+        assert!(div.get_element_by_id("second").is_none());
+    }
+
+    #[test]
+    fn deeply_nested_owned_tree_handles_text_normalize_and_drop_iteratively() {
+        let mut node = Node::text("leaf");
+        for _ in 0..20_000 {
+            let mut wrapper = Node::element("div", vec![]);
+            wrapper.append_child(node).expect("attach");
+            node = wrapper;
+        }
+        assert_eq!(node.text_content(), Some("leaf".to_owned()));
+        node.normalize();
+        drop(node);
     }
 }

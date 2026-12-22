@@ -435,8 +435,13 @@ fn read_wpt_tree_cases(source: &str) -> Vec<(String, String)> {
                 expected = None;
                 section = Section::Data;
             }
-            "#document" => section = Section::Document,
-            value if value.starts_with('#') => section = Section::Ignore,
+            "#document" => {
+                expected = Some(String::new());
+                section = Section::Document;
+            }
+            "#errors" | "#new-errors" | "#document-fragment" | "#script-on" | "#script-off" => {
+                section = Section::Ignore;
+            }
             value => match section {
                 Section::Data => {
                     if let Some(input) = input.as_mut() {
@@ -447,13 +452,17 @@ fn read_wpt_tree_cases(source: &str) -> Vec<(String, String)> {
                     }
                 }
                 Section::Document => {
+                    if value.is_empty() {
+                        continue;
+                    }
+                    let entry = value
+                        .strip_prefix("| ")
+                        .unwrap_or_else(|| panic!("malformed WPT #document line: {value:?}"));
                     if let Some(expected) = expected.as_mut() {
                         if !expected.is_empty() {
                             expected.push('\n');
                         }
-                        expected.push_str(value.strip_prefix("| ").unwrap_or(value));
-                    } else {
-                        expected = Some(value.strip_prefix("| ").unwrap_or(value).to_owned());
+                        expected.push_str(entry);
                     }
                 }
                 Section::Ignore => {}
@@ -482,15 +491,29 @@ fn serialize_wpt_node(tree: &DomTree, id: NodeId, depth: usize, output: &mut Str
         .node_kind(id)
         .expect("WPT fixture node identifier is valid")
     {
-        NodeKind::DocumentType { name, .. } => {
-            output.push_str(&format!("{indentation}<!DOCTYPE {name}>\n"));
+        NodeKind::DocumentType {
+            name,
+            public_id,
+            system_id,
+        } => {
+            if public_id.is_some() || system_id.is_some() {
+                output.push_str(&format!(
+                    "{indentation}<!DOCTYPE {name} \"{}\" \"{}\">\n",
+                    public_id.as_deref().unwrap_or(""),
+                    system_id.as_deref().unwrap_or("")
+                ));
+            } else {
+                output.push_str(&format!("{indentation}<!DOCTYPE {name}>\n"));
+            }
         }
         NodeKind::Element {
             local_name,
             attributes,
         } => {
             output.push_str(&format!("{indentation}<{local_name}>\n"));
-            for attribute in attributes {
+            let mut sorted: Vec<_> = attributes.iter().collect();
+            sorted.sort_by(|left, right| left.name.cmp(&right.name));
+            for attribute in sorted {
                 output.push_str(&format!(
                     "{}{}=\"{}\"\n",
                     "  ".repeat(depth + 1),
@@ -526,8 +549,8 @@ fn pinned_wpt_tree_construction_subset_matches_expected_document_trees() {
     let cases = read_wpt_tree_cases(fixtures);
     assert_eq!(
         cases.len(),
-        44,
-        "all selected upstream cases are discovered"
+        43,
+        "all unique selected upstream cases are discovered"
     );
 
     for (input, expected) in cases {
@@ -536,8 +559,8 @@ fn pinned_wpt_tree_construction_subset_matches_expected_document_trees() {
         tree.validate_invariants()
             .unwrap_or_else(|error| panic!("WPT fixture {input:?} broke DOM invariants: {error}"));
         assert_eq!(
-            serialize_document(&tree).trim_end(),
-            expected.trim_end(),
+            serialize_document(&tree).trim_end_matches('\n'),
+            expected,
             "tree mismatch for WPT input {input:?}"
         );
     }

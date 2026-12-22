@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A deliberately limited tokenizer for the LibreCore HTML foundation.
 
+use std::collections::HashSet;
+
 use crate::named_entities::{MAX_NAME_LENGTH, NAMED_REFERENCES};
 
 /// An attribute emitted by the experimental tokenizer.
@@ -120,6 +122,17 @@ pub fn tokenize(input: &str) -> Vec<Token> {
                     if let Some(token) = parse_end_tag(&characters, &mut cursor) {
                         tokens.push(token);
                     }
+                } else if characters.get(cursor) == Some(&'<')
+                    && characters.get(cursor + 1) == Some(&'/')
+                    && cursor + 2 < characters.len()
+                {
+                    // WHATWG §13.2.5.7 (end tag open state): '</>' emits nothing;
+                    // '</' followed by a non-ASCII-alpha, non-'>' char opens a bogus comment.
+                    if characters[cursor + 2] == '>' {
+                        cursor += 3;
+                    } else {
+                        tokens.push(parse_bogus_comment(&characters, &mut cursor));
+                    }
                 } else if is_start_tag_start(&characters, cursor) {
                     if let Some(token) = parse_start_tag(&characters, &mut cursor) {
                         // The self-closing flag on non-void HTML elements is not
@@ -145,9 +158,11 @@ pub fn tokenize(input: &str) -> Vec<Token> {
                     if text_start == cursor {
                         cursor += 1;
                     }
-                    let raw_text: String = characters[text_start..cursor].iter().collect();
                     tokens.push(Token::Text {
-                        data: decode_character_references(&raw_text, false),
+                        data: decode_character_references_from_chars(
+                            &characters[text_start..cursor],
+                            false,
+                        ),
                     });
                 }
             }
@@ -226,6 +241,9 @@ fn is_markup_start(characters: &[char], cursor: usize) -> bool {
         || is_bogus_comment_start(characters, cursor)
         || is_start_tag_start(characters, cursor)
         || is_end_tag_start(characters, cursor)
+        || (characters.get(cursor) == Some(&'<')
+            && characters.get(cursor + 1) == Some(&'/')
+            && cursor + 2 < characters.len())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -299,7 +317,7 @@ fn consume_script_data(
             ScriptDataMode::EscapeStartDash => {
                 if character == '-' {
                     *cursor += 1;
-                    mode = ScriptDataMode::Escaped;
+                    mode = ScriptDataMode::EscapedDashDash;
                 } else {
                     mode = ScriptDataMode::Data;
                 }
@@ -360,7 +378,7 @@ fn consume_script_data(
                 _ => mode = ScriptDataMode::Escaped,
             },
             ScriptDataMode::DoubleEscapeStart => {
-                if character.is_ascii_alphanumeric() {
+                if character.is_ascii_alphabetic() {
                     temporary_buffer.push(character.to_ascii_lowercase());
                     *cursor += 1;
                 } else if is_html_whitespace(character) || matches!(character, '/' | '>') {
@@ -424,7 +442,7 @@ fn consume_script_data(
                 }
             }
             ScriptDataMode::DoubleEscapeEnd => {
-                if character.is_ascii_alphanumeric() {
+                if character.is_ascii_alphabetic() {
                     temporary_buffer.push(character.to_ascii_lowercase());
                     *cursor += 1;
                 } else if is_html_whitespace(character) || matches!(character, '/' | '>') {
@@ -1012,168 +1030,12 @@ fn doctype_keyword_has_boundary(characters: &[char], cursor: usize, keyword: &st
         })
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum EndTagState {
-    TagName,
-    BeforeAttributeName,
-    AttributeName,
-    AfterAttributeName,
-    BeforeAttributeValue,
-    AttributeValueDoubleQuoted,
-    AttributeValueSingleQuoted,
-    AttributeValueUnquoted,
-    AfterAttributeValueQuoted,
-    SelfClosingStartTag,
-}
-
 /// Consumes an end tag, including its ignored attribute-like tail.
 ///
 /// The public EndTag token has no attribute fields, but the tokenizer still tracks quoted
 /// values so a greater-than sign inside a quote cannot prematurely terminate the token.
 fn parse_end_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
-    *cursor += 2;
-    let mut name = String::new();
-    let mut state = EndTagState::TagName;
-
-    while let Some(character) = characters.get(*cursor).copied() {
-        match state {
-            EndTagState::TagName => match character {
-                value if is_html_whitespace(value) => {
-                    *cursor += 1;
-                    state = EndTagState::BeforeAttributeName;
-                }
-                '/' => {
-                    *cursor += 1;
-                    state = EndTagState::SelfClosingStartTag;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => {
-                    name.push(character.to_ascii_lowercase());
-                    *cursor += 1;
-                }
-            },
-            EndTagState::BeforeAttributeName => match character {
-                value if is_html_whitespace(value) => *cursor += 1,
-                '/' => {
-                    *cursor += 1;
-                    state = EndTagState::SelfClosingStartTag;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => {
-                    state = EndTagState::AttributeName;
-                }
-            },
-            EndTagState::AttributeName => match character {
-                value if is_html_whitespace(value) => {
-                    *cursor += 1;
-                    state = EndTagState::AfterAttributeName;
-                }
-                '/' => {
-                    *cursor += 1;
-                    state = EndTagState::SelfClosingStartTag;
-                }
-                '=' => {
-                    *cursor += 1;
-                    state = EndTagState::BeforeAttributeValue;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => *cursor += 1,
-            },
-            EndTagState::AfterAttributeName => match character {
-                value if is_html_whitespace(value) => *cursor += 1,
-                '/' => {
-                    *cursor += 1;
-                    state = EndTagState::SelfClosingStartTag;
-                }
-                '=' => {
-                    *cursor += 1;
-                    state = EndTagState::BeforeAttributeValue;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => state = EndTagState::BeforeAttributeName,
-            },
-            EndTagState::BeforeAttributeValue => match character {
-                value if is_html_whitespace(value) => *cursor += 1,
-                '"' => {
-                    *cursor += 1;
-                    state = EndTagState::AttributeValueDoubleQuoted;
-                }
-                '\'' => {
-                    *cursor += 1;
-                    state = EndTagState::AttributeValueSingleQuoted;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => state = EndTagState::AttributeValueUnquoted,
-            },
-            EndTagState::AttributeValueDoubleQuoted => {
-                *cursor += 1;
-                if character == '"' {
-                    state = EndTagState::AfterAttributeValueQuoted;
-                }
-            }
-            EndTagState::AttributeValueSingleQuoted => {
-                *cursor += 1;
-                if character == '\'' {
-                    state = EndTagState::AfterAttributeValueQuoted;
-                }
-            }
-            EndTagState::AttributeValueUnquoted => match character {
-                value if is_html_whitespace(value) => {
-                    *cursor += 1;
-                    state = EndTagState::BeforeAttributeName;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => *cursor += 1,
-            },
-            EndTagState::AfterAttributeValueQuoted => match character {
-                value if is_html_whitespace(value) => {
-                    *cursor += 1;
-                    state = EndTagState::BeforeAttributeName;
-                }
-                '/' => {
-                    *cursor += 1;
-                    state = EndTagState::SelfClosingStartTag;
-                }
-                '>' => {
-                    *cursor += 1;
-                    break;
-                }
-                _ => state = EndTagState::BeforeAttributeName,
-            },
-            EndTagState::SelfClosingStartTag => {
-                if character == '>' {
-                    *cursor += 1;
-                    break;
-                }
-                state = EndTagState::BeforeAttributeName;
-            }
-        }
-    }
-
-    if characters.get(cursor.saturating_sub(1)) == Some(&'>') {
-        Some(Token::EndTag { name })
-    } else {
-        // EOF before the closing delimiter discards the temporary end-tag token.
-        None
-    }
+    parse_tag(characters, cursor, true)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1195,13 +1057,49 @@ enum TagState {
 /// Parse errors are recovered by reconsuming the current character in the appropriate
 /// state. The public token model intentionally keeps the first duplicate attribute.
 fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
-    *cursor += 1;
+    parse_tag(characters, cursor, false)
+}
+
+fn finish_tag(
+    is_end_tag: bool,
+    name: String,
+    attributes: Vec<Attribute>,
+    self_closing: bool,
+) -> Token {
+    if is_end_tag {
+        Token::EndTag { name }
+    } else {
+        Token::StartTag {
+            name,
+            attributes,
+            self_closing,
+        }
+    }
+}
+
+fn parse_tag(characters: &[char], cursor: &mut usize, is_end_tag: bool) -> Option<Token> {
+    *cursor += if is_end_tag { 2 } else { 1 };
     let mut name = String::new();
     let mut attributes = Vec::new();
+    let mut seen_attributes: Option<HashSet<String>> = None;
     let mut attribute_name = String::new();
     let mut attribute_value = String::new();
     let mut attribute_has_value = false;
     let mut state = TagState::TagName;
+
+    let commit_attribute = |attributes: &mut Vec<Attribute>,
+                            seen_attributes: &mut Option<HashSet<String>>,
+                            attr_name: &mut String,
+                            attr_value: &mut String,
+                            has_value: &mut bool| {
+        if !is_end_tag {
+            let value = (*has_value).then(|| std::mem::take(attr_value));
+            push_tag_attribute(attributes, seen_attributes, attr_name, value);
+        }
+        attr_name.clear();
+        attr_value.clear();
+        *has_value = false;
+    };
 
     loop {
         let Some(character) = characters.get(*cursor).copied() else {
@@ -1222,11 +1120,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                 }
                 '>' => {
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => {
                     name.push(character.to_ascii_lowercase());
@@ -1241,11 +1135,7 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                 }
                 '>' => {
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => {
                     attribute_name.clear();
@@ -1264,14 +1154,13 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     state = TagState::AfterAttributeName;
                 }
                 '/' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        attribute_has_value.then(|| attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
-                    attribute_name.clear();
-                    attribute_value.clear();
-                    attribute_has_value = false;
                     *cursor += 1;
                     state = TagState::SelfClosingStartTag;
                 }
@@ -1281,30 +1170,32 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     state = TagState::BeforeAttributeValue;
                 }
                 '>' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        attribute_has_value.then(|| attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => {
-                    attribute_name.push(character.to_ascii_lowercase());
+                    if !is_end_tag {
+                        attribute_name.push(character.to_ascii_lowercase());
+                    }
                     *cursor += 1;
                 }
             },
             TagState::AfterAttributeName => match character {
                 value if is_html_whitespace(value) => *cursor += 1,
                 '/' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        attribute_has_value.then(|| attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
                     *cursor += 1;
                     state = TagState::SelfClosingStartTag;
@@ -1315,27 +1206,24 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     state = TagState::BeforeAttributeValue;
                 }
                 '>' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        attribute_has_value.then(|| attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        attribute_has_value.then(|| attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
-                    attribute_name.clear();
-                    attribute_value.clear();
-                    attribute_has_value = false;
                     state = TagState::BeforeAttributeName;
                 }
             },
@@ -1350,13 +1238,16 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     state = TagState::AttributeValueSingleQuoted;
                 }
                 '>' => {
-                    push_tag_attribute(&mut attributes, &attribute_name, Some(String::new()));
+                    attribute_has_value = true;
+                    commit_attribute(
+                        &mut attributes,
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
+                    );
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => state = TagState::AttributeValueUnquoted,
             },
@@ -1365,7 +1256,9 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     *cursor += 1;
                     state = TagState::AfterAttributeValueQuoted;
                 } else {
-                    attribute_value.push(character);
+                    if !is_end_tag {
+                        attribute_value.push(character);
+                    }
                     *cursor += 1;
                 }
             }
@@ -1374,99 +1267,91 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
                     *cursor += 1;
                     state = TagState::AfterAttributeValueQuoted;
                 } else {
-                    attribute_value.push(character);
+                    if !is_end_tag {
+                        attribute_value.push(character);
+                    }
                     *cursor += 1;
                 }
             }
             TagState::AttributeValueUnquoted => match character {
                 value if is_html_whitespace(value) => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        Some(attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
-                    attribute_name.clear();
-                    attribute_value.clear();
-                    attribute_has_value = false;
                     *cursor += 1;
                     state = TagState::BeforeAttributeName;
                 }
                 '>' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        Some(attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => {
-                    attribute_value.push(character);
+                    if !is_end_tag {
+                        attribute_value.push(character);
+                    }
                     *cursor += 1;
                 }
             },
             TagState::AfterAttributeValueQuoted => match character {
                 value if is_html_whitespace(value) => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        Some(attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
-                    attribute_name.clear();
-                    attribute_value.clear();
-                    attribute_has_value = false;
                     *cursor += 1;
                     state = TagState::BeforeAttributeName;
                 }
                 '/' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        Some(attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
-                    attribute_name.clear();
-                    attribute_value.clear();
-                    attribute_has_value = false;
                     *cursor += 1;
                     state = TagState::SelfClosingStartTag;
                 }
                 '>' => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        Some(attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: false,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, false));
                 }
                 _ => {
-                    push_tag_attribute(
+                    commit_attribute(
                         &mut attributes,
-                        &attribute_name,
-                        Some(attribute_value.clone()),
+                        &mut seen_attributes,
+                        &mut attribute_name,
+                        &mut attribute_value,
+                        &mut attribute_has_value,
                     );
-                    attribute_name.clear();
-                    attribute_value.clear();
-                    attribute_has_value = false;
                     state = TagState::BeforeAttributeName;
                 }
             },
             TagState::SelfClosingStartTag => {
                 if character == '>' {
                     *cursor += 1;
-                    return Some(Token::StartTag {
-                        name,
-                        attributes,
-                        self_closing: true,
-                    });
+                    return Some(finish_tag(is_end_tag, name, attributes, true));
                 }
                 state = TagState::BeforeAttributeName;
             }
@@ -1474,18 +1359,46 @@ fn parse_start_tag(characters: &[char], cursor: &mut usize) -> Option<Token> {
     }
 }
 
-fn push_tag_attribute(attributes: &mut Vec<Attribute>, name: &str, value: Option<String>) {
-    if !attributes.iter().any(|attribute| attribute.name == name) {
+fn push_tag_attribute(
+    attributes: &mut Vec<Attribute>,
+    seen_attributes: &mut Option<HashSet<String>>,
+    name: &str,
+    value: Option<String>,
+) {
+    if seen_attributes.is_none() && attributes.len() >= 16 {
+        let mut set = HashSet::with_capacity(attributes.len() * 2);
+        for existing in attributes.iter() {
+            set.insert(existing.name.clone());
+        }
+        *seen_attributes = Some(set);
+    }
+
+    let is_duplicate = match seen_attributes.as_ref() {
+        Some(set) => set.contains(name),
+        None => attributes.iter().any(|attribute| attribute.name == name),
+    };
+    if !is_duplicate {
+        let owned_name = name.to_owned();
+        if let Some(set) = seen_attributes.as_mut() {
+            set.insert(owned_name.clone());
+        }
         attributes.push(Attribute {
-            name: name.to_owned(),
+            name: owned_name,
             value: value.map(|raw| decode_character_references(&raw, true)),
         });
     }
 }
 
 fn decode_character_references(input: &str, in_attribute: bool) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
     let characters: Vec<char> = input.chars().collect();
-    let mut output = String::with_capacity(input.len());
+    decode_character_references_from_chars(&characters, in_attribute)
+}
+
+fn decode_character_references_from_chars(characters: &[char], in_attribute: bool) -> String {
+    let mut output = String::with_capacity(characters.len());
     let mut cursor = 0;
 
     while cursor < characters.len() {
@@ -1495,9 +1408,12 @@ fn decode_character_references(input: &str, in_attribute: bool) -> String {
             continue;
         }
 
-        if let Some((decoded, next_cursor)) = decode_reference_at(&characters, cursor, in_attribute)
+        if let Some((decoded, next_cursor)) = decode_reference_at(characters, cursor, in_attribute)
         {
-            output.push_str(&decoded);
+            match decoded {
+                DecodedReference::Named(value) => output.push_str(value),
+                DecodedReference::Char(character) => output.push(character),
+            }
             cursor = next_cursor;
         } else {
             output.push('&');
@@ -1508,23 +1424,64 @@ fn decode_character_references(input: &str, in_attribute: bool) -> String {
     output
 }
 
+#[derive(Debug, Eq, PartialEq)]
+enum DecodedReference {
+    Named(&'static str),
+    Char(char),
+}
+
+#[cfg(test)]
+impl PartialEq<&str> for DecodedReference {
+    fn eq(&self, other: &&str) -> bool {
+        match self {
+            Self::Named(value) => value == other,
+            Self::Char(character) => {
+                let mut buf = [0u8; 4];
+                character.encode_utf8(&mut buf) == *other
+            }
+        }
+    }
+}
+
 fn decode_reference_at(
     characters: &[char],
     ampersand: usize,
     in_attribute: bool,
-) -> Option<(String, usize)> {
+) -> Option<(DecodedReference, usize)> {
     let next = ampersand + 1;
-    if characters.get(next) == Some(&'#') {
+    let first = *characters.get(next)?;
+    if first == '#' {
         return decode_numeric_reference(characters, ampersand);
     }
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
 
-    // The WHATWG table is sorted by ASCII name. Check candidate prefixes from longest
-    // to shortest so legacy semicolonless names obey the standard's longest-match rule.
-    let remaining = characters.len().saturating_sub(next);
-    for length in (1..=remaining.min(MAX_NAME_LENGTH)).rev() {
-        let candidate: String = characters[next..next + length].iter().collect();
+    // All named references in the W3C table consist of ASCII alphanumerics followed by an
+    // optional trailing ';'. Collect into a small stack buffer to avoid heap allocations.
+    let mut buffer = [0u8; MAX_NAME_LENGTH];
+    let mut max_len = 0usize;
+    let limit = characters.len().saturating_sub(next).min(MAX_NAME_LENGTH);
+    while max_len < limit {
+        let ch = characters[next + max_len];
+        if ch.is_ascii_alphanumeric() {
+            buffer[max_len] = ch as u8;
+            max_len += 1;
+        } else if ch == ';' {
+            buffer[max_len] = b';';
+            max_len += 1;
+            break;
+        } else {
+            break;
+        }
+    }
+
+    // Check candidate prefixes from longest to shortest so legacy semicolonless names
+    // obey the standard's longest-match rule.
+    for length in (1..=max_len).rev() {
+        let candidate = &buffer[..length];
         if let Ok(index) =
-            NAMED_REFERENCES.binary_search_by(|(name, _)| (*name).cmp(candidate.as_str()))
+            NAMED_REFERENCES.binary_search_by(|(name, _)| name.as_bytes().cmp(candidate))
         {
             let (name, value) = NAMED_REFERENCES[index];
             if !name.ends_with(';')
@@ -1537,14 +1494,17 @@ fn decode_reference_at(
                 // ambiguous and must remain literal. Do not try a shorter table entry.
                 return None;
             }
-            return Some((value.to_owned(), next + length));
+            return Some((DecodedReference::Named(value), next + length));
         }
     }
 
     None
 }
 
-fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(String, usize)> {
+fn decode_numeric_reference(
+    characters: &[char],
+    ampersand: usize,
+) -> Option<(DecodedReference, usize)> {
     let mut cursor = ampersand + 2;
     let radix = if matches!(characters.get(cursor), Some('x' | 'X')) {
         cursor += 1;
@@ -1584,9 +1544,7 @@ fn decode_numeric_reference(characters: &[char], ampersand: usize) -> Option<(St
         cursor
     };
     Some((
-        code_point
-            .map_or('\u{fffd}', decode_numeric_code_point)
-            .to_string(),
+        DecodedReference::Char(code_point.map_or('\u{fffd}', decode_numeric_code_point)),
         next_cursor,
     ))
 }
@@ -3609,6 +3567,180 @@ mod tests {
                 },
                 Token::Comment {
                     data: "m\nn\u{fffd}".to_owned(),
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn eof_in_quoted_end_tag_attribute_ending_with_gt_is_discarded() {
+        for input in ["</p title=\"abc>", "</p title='abc>"] {
+            assert_eq!(
+                tokenize(input),
+                vec![Token::Eof],
+                "incomplete end tag must be discarded at EOF: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn end_tag_leading_equals_in_attribute_name_does_not_swallow_following_tags() {
+        assert_eq!(
+            tokenize("</p =\"x><b>ok</b>\">"),
+            vec![
+                Token::EndTag {
+                    name: "p".to_owned(),
+                },
+                Token::StartTag {
+                    name: "b".to_owned(),
+                    attributes: vec![],
+                    self_closing: false,
+                },
+                Token::Text {
+                    data: "ok".to_owned(),
+                },
+                Token::EndTag {
+                    name: "b".to_owned(),
+                },
+                Token::Text {
+                    data: "\">".to_owned(),
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn script_escape_start_dash_transitions_to_escaped_dash_dash() {
+        assert_eq!(
+            tokenize("<script><!--><script>inner</script>after</script>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false,
+                },
+                Token::Text {
+                    data: "<!--><script>inner".to_owned(),
+                },
+                Token::EndTag {
+                    name: "script".to_owned(),
+                },
+                Token::Text {
+                    data: "after".to_owned(),
+                },
+                Token::EndTag {
+                    name: "script".to_owned(),
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn non_alpha_end_tag_openers_follow_whatwg_recovery() {
+        assert_eq!(
+            tokenize("a</>b"),
+            vec![
+                Token::Text {
+                    data: "a".to_owned()
+                },
+                Token::Text {
+                    data: "b".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            tokenize("</1>after"),
+            vec![
+                Token::Comment {
+                    data: "1".to_owned()
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            tokenize("</!foo>after"),
+            vec![
+                Token::Comment {
+                    data: "!foo".to_owned()
+                },
+                Token::Text {
+                    data: "after".to_owned()
+                },
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn rawtext_elements_iframe_noembed_and_noframes_preserve_markup() {
+        for tag in ["iframe", "noembed", "noframes"] {
+            let input = format!("<{tag}><b>&amp;</b></{tag}>");
+            assert_eq!(
+                tokenize(&input),
+                vec![
+                    Token::StartTag {
+                        name: tag.to_owned(),
+                        attributes: vec![],
+                        self_closing: false,
+                    },
+                    Token::Text {
+                        data: "<b>&amp;</b>".to_owned(),
+                    },
+                    Token::EndTag {
+                        name: tag.to_owned(),
+                    },
+                    Token::Eof,
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn handles_many_distinct_and_duplicate_attributes_preserving_order() {
+        let mut html = String::from("<div");
+        for index in 0..200 {
+            html.push_str(&format!(" a{index}='v{index}'"));
+        }
+        html.push_str(" a0='dup' a199='dup'>");
+        let tokens = tokenize(&html);
+        match &tokens[0] {
+            Token::StartTag { attributes, .. } => {
+                assert_eq!(attributes.len(), 200);
+                assert_eq!(attributes[0].value.as_deref(), Some("v0"));
+                assert_eq!(attributes[199].value.as_deref(), Some("v199"));
+            }
+            other => panic!("expected StartTag, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn double_escape_start_ignores_non_alpha_tag_characters() {
+        assert_eq!(
+            tokenize("<script><!--<script1>inner</script>after</script>"),
+            vec![
+                Token::StartTag {
+                    name: "script".to_owned(),
+                    attributes: vec![],
+                    self_closing: false,
+                },
+                Token::Text {
+                    data: "<!--<script1>inner".to_owned(),
+                },
+                Token::EndTag {
+                    name: "script".to_owned(),
+                },
+                Token::Text {
+                    data: "after".to_owned(),
+                },
+                Token::EndTag {
+                    name: "script".to_owned(),
                 },
                 Token::Eof,
             ]

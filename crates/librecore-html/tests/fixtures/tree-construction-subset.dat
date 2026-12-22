@@ -334,15 +334,6 @@ Line1<br>Line2<br>Line3<br>Line4
 |         " def"
 
 #data
-<textarea>test</div>test
-#document
-| <html>
-|   <head>
-|   <body>
-|     <textarea>
-|       "test</div>test"
-
-#data
 <head><meta></head><link>
 #document
 | <html>
