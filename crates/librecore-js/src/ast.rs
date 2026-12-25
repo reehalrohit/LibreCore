@@ -83,6 +83,26 @@ pub enum Expr {
         name: String,
         value: Box<Expr>,
     },
+    Object(Vec<(String, Expr)>),
+    Array(Vec<Expr>),
+    Member {
+        object: Box<Expr>,
+        property: String,
+    },
+    Index {
+        object: Box<Expr>,
+        index: Box<Expr>,
+    },
+    MemberAssign {
+        object: Box<Expr>,
+        property: String,
+        value: Box<Expr>,
+    },
+    IndexAssign {
+        object: Box<Expr>,
+        index: Box<Expr>,
+        value: Box<Expr>,
+    },
     Unary {
         op: UnaryOp,
         expr: Box<Expr>,

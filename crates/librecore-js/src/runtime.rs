@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::rc::Rc;
 
 use crate::ast::{BinaryOp, BindingKind, Expr, Stmt, UnaryOp};
@@ -33,6 +34,19 @@ pub enum JsError {
     LimitExceeded(&'static str),
 }
 
+/// Callback signature for host-provided functions exposed to LibreJS scripts.
+pub type NativeCallback = dyn Fn(&[Value]) -> Result<Value, JsError>;
+
+/// Host-provided callable function exposed to LibreJS scripts.
+#[derive(Clone)]
+pub struct NativeFn(pub Rc<NativeCallback>);
+
+impl fmt::Debug for NativeFn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[NativeFunction]")
+    }
+}
+
 /// Runtime value in LibreJS.
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -41,11 +55,14 @@ pub enum Value {
     Boolean(bool),
     Number(f64),
     String(String),
+    Object(Rc<RefCell<HashMap<String, Value>>>),
+    Array(Rc<RefCell<Vec<Value>>>),
     Function {
         params: Vec<String>,
         body: Vec<Stmt>,
         env: EnvRef,
     },
+    NativeFunction(NativeFn),
 }
 
 impl PartialEq for Value {
@@ -55,12 +72,35 @@ impl PartialEq for Value {
             (Self::Boolean(a), Self::Boolean(b)) => a == b,
             (Self::Number(a), Self::Number(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
+            (Self::Object(a), Self::Object(b)) => Rc::ptr_eq(a, b),
+            (Self::Array(a), Self::Array(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
 }
 
 impl Value {
+    /// Creates a new empty JS object value.
+    #[must_use]
+    pub fn object() -> Self {
+        Self::Object(Rc::new(RefCell::new(HashMap::new())))
+    }
+
+    /// Creates a new JS array value.
+    #[must_use]
+    pub fn array(items: Vec<Self>) -> Self {
+        Self::Array(Rc::new(RefCell::new(items)))
+    }
+
+    /// Wraps a Rust closure as a callable `NativeFunction` value.
+    #[must_use]
+    pub fn native_fn<F>(func: F) -> Self
+    where
+        F: Fn(&[Self]) -> Result<Self, JsError> + 'static,
+    {
+        Self::NativeFunction(NativeFn(Rc::new(func)))
+    }
+
     #[must_use]
     pub fn is_truthy(&self) -> bool {
         match self {
@@ -68,7 +108,9 @@ impl Value {
             Self::Boolean(b) => *b,
             Self::Number(n) => *n != 0.0 && !n.is_nan(),
             Self::String(s) => !s.is_empty(),
-            Self::Function { .. } => true,
+            Self::Object(_) | Self::Array(_) | Self::Function { .. } | Self::NativeFunction(_) => {
+                true
+            }
         }
     }
 
@@ -87,7 +129,9 @@ impl Value {
                     t.parse::<f64>().unwrap_or(f64::NAN)
                 }
             }
-            Self::Function { .. } => f64::NAN,
+            Self::Object(_) | Self::Array(_) | Self::Function { .. } | Self::NativeFunction(_) => {
+                f64::NAN
+            }
         }
     }
 
@@ -113,7 +157,14 @@ impl Value {
                 }
             }
             Self::String(s) => s.clone(),
-            Self::Function { .. } => "[Function]".to_owned(),
+            Self::Object(_) => "[object Object]".to_owned(),
+            Self::Array(items) => items
+                .borrow()
+                .iter()
+                .map(Self::to_js_string)
+                .collect::<Vec<_>>()
+                .join(","),
+            Self::Function { .. } | Self::NativeFunction(_) => "[Function]".to_owned(),
         }
     }
 }
@@ -283,6 +334,100 @@ impl Interpreter {
                 let evaluated = self.eval_expr(value, env)?;
                 Environment::assign(env, name, evaluated)
             }
+            Expr::Object(entries) => {
+                let mut map = HashMap::with_capacity(entries.len());
+                for (key, value_expr) in entries {
+                    map.insert(key.clone(), self.eval_expr(value_expr, env)?);
+                }
+                Ok(Value::Object(Rc::new(RefCell::new(map))))
+            }
+            Expr::Array(items) => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    values.push(self.eval_expr(item, env)?);
+                }
+                Ok(Value::Array(Rc::new(RefCell::new(values))))
+            }
+            Expr::Member { object, property } => {
+                let target = self.eval_expr(object, env)?;
+                get_property(&target, property)
+            }
+            Expr::Index { object, index } => {
+                let target = self.eval_expr(object, env)?;
+                let key = self.eval_expr(index, env)?;
+                match target {
+                    Value::Array(items) => {
+                        let i = key.to_number();
+                        if i.is_finite() && i >= 0.0 && i.fract() == 0.0 {
+                            Ok(items
+                                .borrow()
+                                .get(i as usize)
+                                .cloned()
+                                .unwrap_or(Value::Undefined))
+                        } else {
+                            Ok(Value::Undefined)
+                        }
+                    }
+                    Value::Object(map) => Ok(map
+                        .borrow()
+                        .get(&key.to_js_string())
+                        .cloned()
+                        .unwrap_or(Value::Undefined)),
+                    _ => Err(JsError::Type("cannot index non-object value".to_owned())),
+                }
+            }
+            Expr::MemberAssign {
+                object,
+                property,
+                value,
+            } => {
+                let target = self.eval_expr(object, env)?;
+                let assigned = self.eval_expr(value, env)?;
+                match target {
+                    Value::Object(map) => {
+                        map.borrow_mut().insert(property.clone(), assigned.clone());
+                        Ok(assigned)
+                    }
+                    _ => Err(JsError::Type(
+                        "cannot set property on non-object value".to_owned(),
+                    )),
+                }
+            }
+            Expr::IndexAssign {
+                object,
+                index,
+                value,
+            } => {
+                let target = self.eval_expr(object, env)?;
+                let key = self.eval_expr(index, env)?;
+                let assigned = self.eval_expr(value, env)?;
+                match target {
+                    Value::Array(items) => {
+                        let i = key.to_number();
+                        if !i.is_finite() || i < 0.0 || i.fract() != 0.0 {
+                            return Err(JsError::Type("invalid array index".to_owned()));
+                        }
+                        let idx = i as usize;
+                        if idx > 10_000 {
+                            return Err(JsError::LimitExceeded("array index limit exceeded"));
+                        }
+                        let mut vec = items.borrow_mut();
+                        if idx >= vec.len() {
+                            vec.resize(idx + 1, Value::Undefined);
+                        }
+                        vec[idx] = assigned.clone();
+                        Ok(assigned)
+                    }
+                    Value::Object(map) => {
+                        map.borrow_mut()
+                            .insert(key.to_js_string(), assigned.clone());
+                        Ok(assigned)
+                    }
+                    _ => Err(JsError::Type(
+                        "cannot assign index on non-object value".to_owned(),
+                    )),
+                }
+            }
             Expr::Unary { op, expr } => {
                 let value = self.eval_expr(expr, env)?;
                 match op {
@@ -323,24 +468,68 @@ impl Interpreter {
     }
 
     fn call(&mut self, func: Value, args: Vec<Value>) -> Result<Value, JsError> {
-        let Value::Function { params, body, env } = func else {
-            return Err(JsError::Type("value is not callable".to_owned()));
-        };
-        self.call_depth += 1;
-        if self.call_depth > self.limits.max_call_depth {
-            return Err(JsError::LimitExceeded("maximum call stack depth exceeded"));
+        match func {
+            Value::Function { params, body, env } => {
+                self.call_depth += 1;
+                if self.call_depth > self.limits.max_call_depth {
+                    return Err(JsError::LimitExceeded("maximum call stack depth exceeded"));
+                }
+                let call_env = Environment::new(Some(env));
+                for (idx, param) in params.iter().enumerate() {
+                    let value = args.get(idx).cloned().unwrap_or(Value::Undefined);
+                    Environment::define(&call_env, param.clone(), value, false);
+                }
+                let result = self.exec_block(&body, &call_env)?;
+                self.call_depth -= 1;
+                Ok(match result {
+                    ControlFlow::None(_) => Value::Undefined,
+                    ControlFlow::Return(value) => value,
+                })
+            }
+            Value::NativeFunction(native) => {
+                self.call_depth += 1;
+                if self.call_depth > self.limits.max_call_depth {
+                    return Err(JsError::LimitExceeded("maximum call stack depth exceeded"));
+                }
+                let out = (native.0)(&args);
+                self.call_depth -= 1;
+                out
+            }
+            _ => Err(JsError::Type("value is not callable".to_owned())),
         }
-        let call_env = Environment::new(Some(env));
-        for (idx, param) in params.iter().enumerate() {
-            let value = args.get(idx).cloned().unwrap_or(Value::Undefined);
-            Environment::define(&call_env, param.clone(), value, false);
-        }
-        let result = self.exec_block(&body, &call_env)?;
-        self.call_depth -= 1;
-        Ok(match result {
-            ControlFlow::None(_) => Value::Undefined,
-            ControlFlow::Return(value) => value,
-        })
+    }
+}
+
+fn get_property(target: &Value, property: &str) -> Result<Value, JsError> {
+    match target {
+        Value::Object(map) => Ok(map
+            .borrow()
+            .get(property)
+            .cloned()
+            .unwrap_or(Value::Undefined)),
+        Value::Array(items) => match property {
+            "length" => Ok(Value::Number(items.borrow().len() as f64)),
+            "push" => {
+                let items_ref = Rc::clone(items);
+                Ok(Value::native_fn(move |args| {
+                    let mut vec = items_ref.borrow_mut();
+                    for arg in args {
+                        vec.push(arg.clone());
+                    }
+                    Ok(Value::Number(vec.len() as f64))
+                }))
+            }
+            _ => Ok(Value::Undefined),
+        },
+        Value::String(s) => match property {
+            "length" => Ok(Value::Number(s.chars().count() as f64)),
+            _ => Ok(Value::Undefined),
+        },
+        Value::Undefined | Value::Null => Err(JsError::Type(format!(
+            "cannot read property '{property}' of {}",
+            target.to_js_string()
+        ))),
+        _ => Ok(Value::Undefined),
     }
 }
 
@@ -386,8 +575,20 @@ pub fn eval(input: &str) -> Result<Value, JsError> {
 
 /// Evaluates JavaScript source with explicit step and call-depth limits.
 pub fn eval_with_limits(input: &str, limits: Limits) -> Result<Value, JsError> {
+    eval_with_globals(input, Vec::new(), limits)
+}
+
+/// Evaluates JavaScript source with host-injected globals and explicit safety limits.
+pub fn eval_with_globals(
+    input: &str,
+    globals: Vec<(String, Value)>,
+    limits: Limits,
+) -> Result<Value, JsError> {
     let program = parse(input).map_err(JsError::Syntax)?;
     let global = Environment::new(None);
+    for (name, value) in globals {
+        Environment::define(&global, name, value, false);
+    }
     let mut interpreter = Interpreter {
         limits,
         steps: 0,
@@ -419,6 +620,33 @@ mod tests {
             "result=" + (add5(7) + fact(5));
         "#;
         assert_eq!(eval(code), Ok(Value::String("result=132".to_owned())));
+    }
+
+    #[test]
+    fn evaluates_objects_arrays_for_loops_and_native_functions() {
+        let log = Rc::new(RefCell::new(Vec::<String>::new()));
+        let log_clone = Rc::clone(&log);
+        let record = Value::native_fn(move |args| {
+            let msg = args.first().map_or(String::new(), Value::to_js_string);
+            log_clone.borrow_mut().push(msg);
+            Ok(Value::Undefined)
+        });
+        let code = r#"
+            const items = [1, 2];
+            items.push(3);
+            let sum = 0;
+            for (let i = 0; i < items.length; i = i + 1) {
+                sum = sum + items[i];
+            }
+            const obj = { label: "sum", value: sum };
+            obj.value = obj.value + 4;
+            record(obj.label + "=" + obj.value);
+            obj.value;
+        "#;
+        let result =
+            eval_with_globals(code, vec![("record".to_owned(), record)], Limits::default());
+        assert_eq!(result, Ok(Value::Number(10.0)));
+        assert_eq!(log.borrow().as_slice(), &["sum=10".to_owned()]);
     }
 
     #[test]

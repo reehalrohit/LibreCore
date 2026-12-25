@@ -13,4 +13,4 @@ pub mod runtime;
 pub use ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
 pub use lexer::{tokenize, Token};
 pub use parser::parse;
-pub use runtime::{eval, eval_with_limits, JsError, Limits, Value};
+pub use runtime::{eval, eval_with_globals, eval_with_limits, JsError, Limits, NativeFn, Value};

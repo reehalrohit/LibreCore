@@ -32,10 +32,6 @@ impl Parser {
         self.tokens.get(self.cursor).unwrap_or(&Token::Eof)
     }
 
-    fn peek_next(&self) -> &Token {
-        self.tokens.get(self.cursor + 1).unwrap_or(&Token::Eof)
-    }
-
     fn advance(&mut self) -> Token {
         let token = self.tokens.get(self.cursor).cloned().unwrap_or(Token::Eof);
         if self.cursor < self.tokens.len() {
@@ -120,6 +116,7 @@ impl Parser {
                 let body = Box::new(self.parse_stmt()?);
                 Ok(Stmt::While { condition, body })
             }
+            Token::For => self.parse_for(),
             Token::LBrace => Ok(Stmt::Block(self.parse_block()?)),
             _ => {
                 let expr = self.parse_expr()?;
@@ -178,6 +175,52 @@ impl Parser {
         Ok(Stmt::FunctionDecl { name, params, body })
     }
 
+    fn parse_for(&mut self) -> Result<Stmt, String> {
+        self.advance(); // 'for'
+        self.expect(&Token::LParen)?;
+        let init = match self.peek() {
+            Token::Semicolon => {
+                self.advance();
+                None
+            }
+            Token::Let => Some(self.parse_var_decl(BindingKind::Let)?),
+            Token::Const => Some(self.parse_var_decl(BindingKind::Const)?),
+            Token::Var => Some(self.parse_var_decl(BindingKind::Var)?),
+            _ => {
+                let expr = self.parse_expr()?;
+                self.expect(&Token::Semicolon)?;
+                Some(Stmt::Expr(expr))
+            }
+        };
+        let condition = if self.eat(&Token::Semicolon) {
+            Expr::Bool(true)
+        } else {
+            let cond = self.parse_expr()?;
+            self.expect(&Token::Semicolon)?;
+            cond
+        };
+        let update = if self.eat(&Token::RParen) {
+            None
+        } else {
+            let expr = self.parse_expr()?;
+            self.expect(&Token::RParen)?;
+            Some(Stmt::Expr(expr))
+        };
+        let mut body_stmts = vec![self.parse_stmt()?];
+        if let Some(update_stmt) = update {
+            body_stmts.push(update_stmt);
+        }
+        let loop_stmt = Stmt::While {
+            condition,
+            body: Box::new(Stmt::Block(body_stmts)),
+        };
+        if let Some(init_stmt) = init {
+            Ok(Stmt::Block(vec![init_stmt, loop_stmt]))
+        } else {
+            Ok(loop_stmt)
+        }
+    }
+
     fn parse_expr(&mut self) -> Result<Expr, String> {
         self.enter()?;
         let result = self.parse_assignment();
@@ -186,15 +229,25 @@ impl Parser {
     }
 
     fn parse_assignment(&mut self) -> Result<Expr, String> {
-        if let Token::Ident(name) = self.peek().clone() {
-            if matches!(self.peek_next(), Token::Eq) {
-                self.advance();
-                self.advance();
-                let value = Box::new(self.parse_assignment()?);
-                return Ok(Expr::Assign { name, value });
-            }
+        let expr = self.parse_logical_or()?;
+        if self.eat(&Token::Eq) {
+            let value = Box::new(self.parse_assignment()?);
+            return match expr {
+                Expr::Ident(name) => Ok(Expr::Assign { name, value }),
+                Expr::Member { object, property } => Ok(Expr::MemberAssign {
+                    object,
+                    property,
+                    value,
+                }),
+                Expr::Index { object, index } => Ok(Expr::IndexAssign {
+                    object,
+                    index,
+                    value,
+                }),
+                _ => Err("invalid assignment target".to_owned()),
+            };
         }
-        self.parse_logical_or()
+        Ok(expr)
     }
 
     fn parse_logical_or(&mut self) -> Result<Expr, String> {
@@ -326,19 +379,41 @@ impl Parser {
 
     fn parse_call(&mut self) -> Result<Expr, String> {
         let mut expr = self.parse_primary()?;
-        while self.eat(&Token::LParen) {
-            let mut args = Vec::new();
-            while !matches!(self.peek(), Token::RParen | Token::Eof) {
-                args.push(self.parse_expr()?);
-                if !self.eat(&Token::Comma) {
-                    break;
+        loop {
+            if self.eat(&Token::LParen) {
+                let mut args = Vec::new();
+                while !matches!(self.peek(), Token::RParen | Token::Eof) {
+                    args.push(self.parse_expr()?);
+                    if !self.eat(&Token::Comma) {
+                        break;
+                    }
                 }
+                self.expect(&Token::RParen)?;
+                expr = Expr::Call {
+                    callee: Box::new(expr),
+                    args,
+                };
+            } else if self.eat(&Token::Dot) {
+                let property = match self.advance() {
+                    Token::Ident(name) => name,
+                    other => {
+                        return Err(format!("expected property name after '.', got {other:?}"))
+                    }
+                };
+                expr = Expr::Member {
+                    object: Box::new(expr),
+                    property,
+                };
+            } else if self.eat(&Token::LBracket) {
+                let index = Box::new(self.parse_expr()?);
+                self.expect(&Token::RBracket)?;
+                expr = Expr::Index {
+                    object: Box::new(expr),
+                    index,
+                };
+            } else {
+                break;
             }
-            self.expect(&Token::RParen)?;
-            expr = Expr::Call {
-                callee: Box::new(expr),
-                args,
-            };
         }
         Ok(expr)
     }
@@ -352,6 +427,34 @@ impl Parser {
             Token::Number(n) => Ok(Expr::Number(n)),
             Token::String(s) => Ok(Expr::String(s)),
             Token::Ident(name) => Ok(Expr::Ident(name)),
+            Token::LBracket => {
+                let mut items = Vec::new();
+                while !matches!(self.peek(), Token::RBracket | Token::Eof) {
+                    items.push(self.parse_expr()?);
+                    if !self.eat(&Token::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&Token::RBracket)?;
+                Ok(Expr::Array(items))
+            }
+            Token::LBrace => {
+                let mut entries = Vec::new();
+                while !matches!(self.peek(), Token::RBrace | Token::Eof) {
+                    let key = match self.advance() {
+                        Token::Ident(name) | Token::String(name) => name,
+                        other => return Err(format!("expected object key, got {other:?}")),
+                    };
+                    self.expect(&Token::Colon)?;
+                    let value = self.parse_expr()?;
+                    entries.push((key, value));
+                    if !self.eat(&Token::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&Token::RBrace)?;
+                Ok(Expr::Object(entries))
+            }
             Token::LParen => {
                 let expr = self.parse_expr()?;
                 self.expect(&Token::RParen)?;

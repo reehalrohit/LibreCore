@@ -19,12 +19,17 @@ pub enum Token {
     If,
     Else,
     While,
+    For,
     LParen,
     RParen,
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
     Comma,
     Semicolon,
+    Colon,
+    Dot,
     Plus,
     Minus,
     Star,
@@ -164,6 +169,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 "if" => Token::If,
                 "else" => Token::Else,
                 "while" => Token::While,
+                "for" => Token::For,
                 _ => Token::Ident(word),
             };
             tokens.push(token);
@@ -221,6 +227,14 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 cursor += 1;
                 Token::RBrace
             }
+            ('[', _, _) => {
+                cursor += 1;
+                Token::LBracket
+            }
+            (']', _, _) => {
+                cursor += 1;
+                Token::RBracket
+            }
             (',', _, _) => {
                 cursor += 1;
                 Token::Comma
@@ -228,6 +242,14 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             (';', _, _) => {
                 cursor += 1;
                 Token::Semicolon
+            }
+            (':', _, _) => {
+                cursor += 1;
+                Token::Colon
+            }
+            ('.', _, _) => {
+                cursor += 1;
+                Token::Dot
             }
             ('+', _, _) => {
                 cursor += 1;
