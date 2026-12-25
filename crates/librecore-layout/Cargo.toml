@@ -1,0 +1,14 @@
+[package]
+name = "librecore-layout"
+description = "An experimental block/inline box model and layout foundation for LibreCore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+librecore-dom = { path = "../librecore-dom" }
+librecore-css = { path = "../librecore-css" }

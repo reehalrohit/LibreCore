@@ -1,0 +1,13 @@
+[package]
+name = "librecore-css"
+description = "An experimental CSS tokenizer, selector matcher, parser and cascade engine for LibreCore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+librecore-dom = { path = "../librecore-dom" }
