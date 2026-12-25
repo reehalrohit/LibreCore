@@ -149,6 +149,72 @@ impl Url {
     pub fn effective_port(&self) -> Option<u16> {
         self.port.or_else(|| default_port(&self.scheme))
     }
+
+    /// Resolves a relative or absolute URL reference against this base URL.
+    pub fn resolve(&self, reference: &str) -> Result<Self, UrlError> {
+        let trimmed = reference.trim();
+        if trimmed.is_empty() {
+            return Ok(self.clone());
+        }
+        if let Some(frag) = trimmed.strip_prefix('#') {
+            let mut resolved = self.clone();
+            resolved.fragment = Some(frag.to_owned());
+            return Ok(resolved);
+        }
+        if let Some(query_and_frag) = trimmed.strip_prefix('?') {
+            let (query, fragment) = match query_and_frag.split_once('#') {
+                Some((q, f)) => (Some(q.to_owned()), Some(f.to_owned())),
+                None => (Some(query_and_frag.to_owned()), None),
+            };
+            let mut resolved = self.clone();
+            resolved.query = query;
+            resolved.fragment = fragment;
+            return Ok(resolved);
+        }
+        if trimmed.starts_with("//") {
+            return Self::parse(&format!("{}:{trimmed}", self.scheme));
+        }
+        if let Some((prefix, _)) = trimmed.split_once(':') {
+            let is_scheme = !prefix.is_empty()
+                && prefix
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphabetic())
+                && prefix
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+                && !prefix.contains('/');
+            if is_scheme {
+                return Self::parse(trimmed);
+            }
+        }
+
+        let (without_frag, fragment) = match trimmed.split_once('#') {
+            Some((before, f)) => (before, Some(f.to_owned())),
+            None => (trimmed, None),
+        };
+        let (rel_path, query) = match without_frag.split_once('?') {
+            Some((before, q)) => (before, Some(q.to_owned())),
+            None => (without_frag, None),
+        };
+        let combined_path = if rel_path.starts_with('/') {
+            normalize_path(rel_path)
+        } else {
+            let base_dir = match self.path.rfind('/') {
+                Some(idx) => &self.path[..=idx],
+                None => "/",
+            };
+            normalize_path(&format!("{base_dir}{rel_path}"))
+        };
+        Ok(Self {
+            scheme: self.scheme.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            path: combined_path,
+            query,
+            fragment,
+        })
+    }
 }
 
 fn default_port(scheme: &str) -> Option<u16> {
@@ -306,12 +372,23 @@ impl CookieJar {
             .iter()
             .filter(|c| {
                 c.host == url.host
-                    && url.path.starts_with(&c.path)
+                    && cookie_path_matches(&url.path, &c.path)
                     && (!c.secure || is_secure)
                     && (!for_script || !c.http_only)
             })
             .collect()
     }
+}
+
+/// Implements RFC 6265 §5.1.4 cookie path matching (prevents `/app` matching `/app2`).
+fn cookie_path_matches(request_path: &str, cookie_path: &str) -> bool {
+    if request_path == cookie_path {
+        return true;
+    }
+    if let Some(rest) = request_path.strip_prefix(cookie_path) {
+        return cookie_path.ends_with('/') || rest.starts_with('/');
+    }
+    false
 }
 
 /// HTTP request descriptor for future networking integration.
@@ -362,6 +439,26 @@ mod tests {
     }
 
     #[test]
+    fn resolves_relative_and_protocol_relative_urls() {
+        let base = Url::parse("https://example.com/docs/guide/intro.html?v=1#s1").unwrap();
+        assert_eq!(
+            base.resolve("next.html").unwrap().path,
+            "/docs/guide/next.html"
+        );
+        assert_eq!(
+            base.resolve("../style.css").unwrap().path,
+            "/docs/style.css"
+        );
+        assert_eq!(base.resolve("/root.js").unwrap().path, "/root.js");
+        let proto = base.resolve("//cdn.example.net/a.js").unwrap();
+        assert_eq!(proto.scheme, "https");
+        assert_eq!(proto.host, "cdn.example.net");
+        assert_eq!(proto.path, "/a.js");
+        assert_eq!(base.resolve("#s2").unwrap().fragment.as_deref(), Some("s2"));
+        assert_eq!(base.resolve("?v=2").unwrap().query.as_deref(), Some("v=2"));
+    }
+
+    #[test]
     fn enforces_origin_storage_and_cookie_isolation() {
         let origin_a = Url::parse("https://a.example/").unwrap().origin();
         let origin_b = Url::parse("https://b.example/").unwrap().origin();
@@ -381,10 +478,14 @@ mod tests {
             http_only: true,
         });
         let https_app = Url::parse("https://a.example/app/home").unwrap();
+        let https_app_exact = Url::parse("https://a.example/app").unwrap();
+        let https_app_sibling = Url::parse("https://a.example/app2/home").unwrap();
         let http_app = Url::parse("http://a.example/app/home").unwrap();
         let other = Url::parse("https://b.example/app/home").unwrap();
 
         assert_eq!(jar.matching(&https_app, false).len(), 1);
+        assert_eq!(jar.matching(&https_app_exact, false).len(), 1);
+        assert!(jar.matching(&https_app_sibling, false).is_empty());
         assert!(jar.matching(&https_app, true).is_empty());
         assert!(jar.matching(&http_app, false).is_empty());
         assert!(jar.matching(&other, false).is_empty());
