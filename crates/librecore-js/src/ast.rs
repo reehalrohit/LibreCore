@@ -36,8 +36,11 @@ pub enum Stmt {
     },
     While {
         condition: Expr,
+        update: Option<Box<Stmt>>,
         body: Box<Stmt>,
     },
+    Break,
+    Continue,
     Block(Vec<Stmt>),
     Expr(Expr),
     Empty,
@@ -48,6 +51,7 @@ pub enum Stmt {
 pub enum UnaryOp {
     Neg,
     Not,
+    Typeof,
 }
 
 /// Binary operators.

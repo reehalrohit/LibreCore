@@ -114,9 +114,23 @@ impl Parser {
                 let condition = self.parse_expr()?;
                 self.expect(&Token::RParen)?;
                 let body = Box::new(self.parse_stmt()?);
-                Ok(Stmt::While { condition, body })
+                Ok(Stmt::While {
+                    condition,
+                    update: None,
+                    body,
+                })
             }
             Token::For => self.parse_for(),
+            Token::Break => {
+                self.advance();
+                self.eat(&Token::Semicolon);
+                Ok(Stmt::Break)
+            }
+            Token::Continue => {
+                self.advance();
+                self.eat(&Token::Semicolon);
+                Ok(Stmt::Continue)
+            }
             Token::LBrace => Ok(Stmt::Block(self.parse_block()?)),
             _ => {
                 let expr = self.parse_expr()?;
@@ -204,15 +218,13 @@ impl Parser {
         } else {
             let expr = self.parse_expr()?;
             self.expect(&Token::RParen)?;
-            Some(Stmt::Expr(expr))
+            Some(Box::new(Stmt::Expr(expr)))
         };
-        let mut body_stmts = vec![self.parse_stmt()?];
-        if let Some(update_stmt) = update {
-            body_stmts.push(update_stmt);
-        }
+        let body = Box::new(self.parse_stmt()?);
         let loop_stmt = Stmt::While {
             condition,
-            body: Box::new(Stmt::Block(body_stmts)),
+            update,
+            body,
         };
         if let Some(init_stmt) = init {
             Ok(Stmt::Block(vec![init_stmt, loop_stmt]))
@@ -370,6 +382,13 @@ impl Parser {
                 self.advance();
                 Ok(Expr::Unary {
                     op: UnaryOp::Not,
+                    expr: Box::new(self.parse_unary()?),
+                })
+            }
+            Token::Typeof => {
+                self.advance();
+                Ok(Expr::Unary {
+                    op: UnaryOp::Typeof,
                     expr: Box::new(self.parse_unary()?),
                 })
             }

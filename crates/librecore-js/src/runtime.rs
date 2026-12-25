@@ -101,6 +101,19 @@ impl Value {
         Self::NativeFunction(NativeFn(Rc::new(func)))
     }
 
+    /// Returns the ECMAScript `typeof` string for this value.
+    #[must_use]
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Undefined => "undefined",
+            Self::Null | Self::Object(_) | Self::Array(_) => "object",
+            Self::Boolean(_) => "boolean",
+            Self::Number(_) => "number",
+            Self::String(_) => "string",
+            Self::Function { .. } | Self::NativeFunction(_) => "function",
+        }
+    }
+
     #[must_use]
     pub fn is_truthy(&self) -> bool {
         match self {
@@ -233,6 +246,8 @@ impl Environment {
 enum ControlFlow {
     None(Value),
     Return(Value),
+    Break,
+    Continue,
 }
 
 struct Interpreter {
@@ -255,7 +270,9 @@ impl Interpreter {
         for stmt in stmts {
             match self.exec_stmt(stmt, env)? {
                 ControlFlow::None(value) => last = value,
-                ret @ ControlFlow::Return(_) => return Ok(ret),
+                flow @ (ControlFlow::Return(_) | ControlFlow::Break | ControlFlow::Continue) => {
+                    return Ok(flow);
+                }
             }
         }
         Ok(ControlFlow::None(last))
@@ -265,6 +282,8 @@ impl Interpreter {
         self.tick()?;
         match stmt {
             Stmt::Empty => Ok(ControlFlow::None(Value::Undefined)),
+            Stmt::Break => Ok(ControlFlow::Break),
+            Stmt::Continue => Ok(ControlFlow::Continue),
             Stmt::VarDecl { kind, name, init } => {
                 let value = match init {
                     Some(expr) => self.eval_expr(expr, env)?,
@@ -302,13 +321,24 @@ impl Interpreter {
                     Ok(ControlFlow::None(Value::Undefined))
                 }
             }
-            Stmt::While { condition, body } => {
+            Stmt::While {
+                condition,
+                update,
+                body,
+            } => {
                 let mut last = Value::Undefined;
                 while self.eval_expr(condition, env)?.is_truthy() {
                     self.tick()?;
                     match self.exec_stmt(body, env)? {
                         ControlFlow::None(value) => last = value,
+                        ControlFlow::Break => break,
+                        ControlFlow::Continue => {}
                         ret @ ControlFlow::Return(_) => return Ok(ret),
+                    }
+                    if let Some(update_stmt) = update {
+                        if let ret @ ControlFlow::Return(_) = self.exec_stmt(update_stmt, env)? {
+                            return Ok(ret);
+                        }
                     }
                 }
                 Ok(ControlFlow::None(last))
@@ -433,6 +463,7 @@ impl Interpreter {
                 match op {
                     UnaryOp::Neg => Ok(Value::Number(-value.to_number())),
                     UnaryOp::Not => Ok(Value::Boolean(!value.is_truthy())),
+                    UnaryOp::Typeof => Ok(Value::String(value.type_name().to_owned())),
                 }
             }
             Expr::Binary { op, left, right } => {
@@ -482,8 +513,10 @@ impl Interpreter {
                 let result = self.exec_block(&body, &call_env)?;
                 self.call_depth -= 1;
                 Ok(match result {
-                    ControlFlow::None(_) => Value::Undefined,
                     ControlFlow::Return(value) => value,
+                    ControlFlow::None(_) | ControlFlow::Break | ControlFlow::Continue => {
+                        Value::Undefined
+                    }
                 })
             }
             Value::NativeFunction(native) => {
@@ -519,10 +552,49 @@ fn get_property(target: &Value, property: &str) -> Result<Value, JsError> {
                     Ok(Value::Number(vec.len() as f64))
                 }))
             }
+            "pop" => {
+                let items_ref = Rc::clone(items);
+                Ok(Value::native_fn(move |_| {
+                    Ok(items_ref.borrow_mut().pop().unwrap_or(Value::Undefined))
+                }))
+            }
+            "join" => {
+                let items_ref = Rc::clone(items);
+                Ok(Value::native_fn(move |args| {
+                    let sep = args
+                        .first()
+                        .map_or_else(|| ",".to_owned(), Value::to_js_string);
+                    let joined = items_ref
+                        .borrow()
+                        .iter()
+                        .map(Value::to_js_string)
+                        .collect::<Vec<_>>()
+                        .join(&sep);
+                    Ok(Value::String(joined))
+                }))
+            }
             _ => Ok(Value::Undefined),
         },
         Value::String(s) => match property {
             "length" => Ok(Value::Number(s.chars().count() as f64)),
+            "toUpperCase" => {
+                let owned = s.clone();
+                Ok(Value::native_fn(move |_| {
+                    Ok(Value::String(owned.to_uppercase()))
+                }))
+            }
+            "toLowerCase" => {
+                let owned = s.clone();
+                Ok(Value::native_fn(move |_| {
+                    Ok(Value::String(owned.to_lowercase()))
+                }))
+            }
+            "trim" => {
+                let owned = s.clone();
+                Ok(Value::native_fn(move |_| {
+                    Ok(Value::String(owned.trim().to_owned()))
+                }))
+            }
             _ => Ok(Value::Undefined),
         },
         Value::Undefined | Value::Null => Err(JsError::Type(format!(
@@ -596,6 +668,7 @@ pub fn eval_with_globals(
     };
     match interpreter.exec_block(&program.statements, &global)? {
         ControlFlow::None(value) | ControlFlow::Return(value) => Ok(value),
+        ControlFlow::Break | ControlFlow::Continue => Ok(Value::Undefined),
     }
 }
 
@@ -647,6 +720,25 @@ mod tests {
             eval_with_globals(code, vec![("record".to_owned(), record)], Limits::default());
         assert_eq!(result, Ok(Value::Number(10.0)));
         assert_eq!(log.borrow().as_slice(), &["sum=10".to_owned()]);
+    }
+
+    #[test]
+    fn handles_break_continue_typeof_and_collection_methods() {
+        let code = r#"
+            const out = [];
+            for (let i = 0; i < 6; i = i + 1) {
+                if (i == 2) { continue; }
+                if (i == 5) { break; }
+                out.push(i);
+            }
+            const popped = out.pop();
+            const label = "  hi  ".trim().toUpperCase();
+            label + ":" + popped + ":" + out.join("-") + ":" + (typeof popped) + ":" + (typeof null);
+        "#;
+        assert_eq!(
+            eval(code),
+            Ok(Value::String("HI:4:0-1-3:number:object".to_owned()))
+        );
     }
 
     #[test]

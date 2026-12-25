@@ -20,6 +20,9 @@ pub enum Token {
     Else,
     While,
     For,
+    Break,
+    Continue,
+    Typeof,
     LParen,
     RParen,
     LBrace,
@@ -170,6 +173,9 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 "else" => Token::Else,
                 "while" => Token::While,
                 "for" => Token::For,
+                "break" => Token::Break,
+                "continue" => Token::Continue,
+                "typeof" => Token::Typeof,
                 _ => Token::Ident(word),
             };
             tokens.push(token);
