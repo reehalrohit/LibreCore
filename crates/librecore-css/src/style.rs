@@ -425,9 +425,43 @@ fn apply_declaration(style: &mut ComputedStyle, property: &str, value: &str) {
                 style.border_width = edges;
             }
         }
+        "border-top-width" => {
+            if let Some(len) = parse_length(v) {
+                style.border_width.top = len;
+            }
+        }
+        "border-right-width" => {
+            if let Some(len) = parse_length(v) {
+                style.border_width.right = len;
+            }
+        }
+        "border-bottom-width" => {
+            if let Some(len) = parse_length(v) {
+                style.border_width.bottom = len;
+            }
+        }
+        "border-left-width" => {
+            if let Some(len) = parse_length(v) {
+                style.border_width.left = len;
+            }
+        }
         "border-color" => {
             if let Some(color) = parse_color(v) {
                 style.border_color = color;
+            }
+        }
+        "border" => {
+            for part in v.split_ascii_whitespace() {
+                if let Some(len) = parse_length(part) {
+                    style.border_width = BoxEdges {
+                        top: len,
+                        right: len,
+                        bottom: len,
+                        left: len,
+                    };
+                } else if let Some(color) = parse_color(part) {
+                    style.border_color = color;
+                }
             }
         }
         _ => {}
@@ -502,7 +536,7 @@ pub fn parse_length(input: &str) -> Option<Length> {
     None
 }
 
-/// Parses a CSS color (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, or basic named colors).
+/// Parses a CSS color (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(...)`, `rgba(...)`, or basic named colors).
 #[must_use]
 pub fn parse_color(input: &str) -> Option<Color> {
     let trimmed = input.trim();
@@ -524,6 +558,24 @@ pub fn parse_color(input: &str) -> Option<Color> {
                 b: *b,
                 a: 255,
             });
+        }
+        return None;
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix("rgba(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let raw_parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+        if let [r_s, g_s, b_s, a_s] = raw_parts.as_slice() {
+            let r = r_s.parse::<u8>().ok()?;
+            let g = g_s.parse::<u8>().ok()?;
+            let b = b_s.parse::<u8>().ok()?;
+            let a_f = a_s.parse::<f64>().ok()?;
+            if !a_f.is_finite() {
+                return None;
+            }
+            let a = (a_f.clamp(0.0, 1.0) * 255.0).round() as u8;
+            return Some(Color { r, g, b, a });
         }
         return None;
     }
@@ -554,6 +606,54 @@ pub fn parse_color(input: &str) -> Option<Color> {
             r: 128,
             g: 128,
             b: 128,
+            a: 255,
+        }),
+        "silver" => Some(Color {
+            r: 192,
+            g: 192,
+            b: 192,
+            a: 255,
+        }),
+        "navy" => Some(Color {
+            r: 0,
+            g: 0,
+            b: 128,
+            a: 255,
+        }),
+        "teal" => Some(Color {
+            r: 0,
+            g: 128,
+            b: 128,
+            a: 255,
+        }),
+        "orange" => Some(Color {
+            r: 255,
+            g: 165,
+            b: 0,
+            a: 255,
+        }),
+        "yellow" => Some(Color {
+            r: 255,
+            g: 255,
+            b: 0,
+            a: 255,
+        }),
+        "purple" => Some(Color {
+            r: 128,
+            g: 0,
+            b: 128,
+            a: 255,
+        }),
+        "cyan" | "aqua" => Some(Color {
+            r: 0,
+            g: 255,
+            b: 255,
+            a: 255,
+        }),
+        "magenta" | "fuchsia" => Some(Color {
+            r: 255,
+            g: 0,
+            b: 255,
             a: 255,
         }),
         _ => None,
@@ -679,6 +779,41 @@ mod tests {
                 b: 56,
                 a: 255
             })
+        );
+        assert_eq!(
+            parse_color("rgba(10, 20, 30, 0.5)"),
+            Some(Color {
+                r: 10,
+                g: 20,
+                b: 30,
+                a: 128
+            })
+        );
+        assert_eq!(
+            parse_color("orange"),
+            Some(Color {
+                r: 255,
+                g: 165,
+                b: 0,
+                a: 255
+            })
+        );
+        let sheet = parse_stylesheet("div { border: 3px solid teal; border-left-width: 1px; }");
+        let mut tree = DomTree::new();
+        let div = tree.create_element("div", vec![]).unwrap();
+        tree.append_child(tree.document_node(), div).unwrap();
+        let styles = compute_styles(&tree, &[sheet]);
+        let div_style = styles.get(&div).unwrap();
+        assert_eq!(div_style.border_width.top.value, 3.0);
+        assert_eq!(div_style.border_width.left.value, 1.0);
+        assert_eq!(
+            div_style.border_color,
+            Color {
+                r: 0,
+                g: 128,
+                b: 128,
+                a: 255
+            }
         );
         assert_eq!(
             parse_length("1.5em").unwrap().to_px(400.0, 20.0, 16.0),

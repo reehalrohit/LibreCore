@@ -132,6 +132,8 @@ impl TextMeasurer for FixedCharMeasurer {
     }
 }
 
+const MAX_LAYOUT_DEPTH: usize = 128;
+
 /// Builds the layout box tree for a document, returning `None` if no renderable root exists.
 #[must_use]
 pub fn build_layout_tree(tree: &DomTree, styles: &StyleMap) -> Option<LayoutBox> {
@@ -142,7 +144,7 @@ pub fn build_layout_tree(tree: &DomTree, styles: &StyleMap) -> Option<LayoutBox>
         .iter()
         .copied()
         .find(|id| matches!(tree.node_kind(*id), Ok(NodeKind::Element { .. })))?;
-    build_element_box(tree, styles, root_element, 16.0)
+    build_element_box(tree, styles, root_element, 16.0, 0)
 }
 
 /// Builds and lays out the document against a viewport width in CSS pixels.
@@ -176,6 +178,7 @@ fn build_element_box(
     styles: &StyleMap,
     node_id: NodeId,
     parent_font_size: f64,
+    depth: usize,
 ) -> Option<LayoutBox> {
     let style = styles.get(&node_id)?.clone();
     let box_type = match style.display {
@@ -191,12 +194,45 @@ fn build_element_box(
     };
 
     let mut raw_children = Vec::new();
-    if let Ok(children) = tree.children(node_id) {
+    if depth >= MAX_LAYOUT_DEPTH {
+        // Flatten excessively deep subtrees iteratively so layout, painting, and drop cannot
+        // overflow the call stack while preserving visible text content.
+        let mut stack = vec![node_id];
+        while let Some(current) = stack.pop() {
+            if let Ok(children) = tree.children(current) {
+                for child in children.iter().rev().copied() {
+                    match tree.node_kind(child) {
+                        Ok(NodeKind::Element { .. }) => {
+                            if styles
+                                .get(&child)
+                                .is_some_and(|s| s.display != Display::None)
+                            {
+                                stack.push(child);
+                            }
+                        }
+                        Ok(NodeKind::Text { data }) if !data.trim().is_empty() => {
+                            raw_children.push(LayoutBox {
+                                box_type: BoxType::TextNode {
+                                    node_id: child,
+                                    text: data.clone(),
+                                    font_size_px: style.font_size_px,
+                                },
+                                dimensions: Dimensions::default(),
+                                lines: Vec::new(),
+                                children: Vec::new(),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    } else if let Ok(children) = tree.children(node_id) {
         for child in children.iter().copied() {
             match tree.node_kind(child) {
                 Ok(NodeKind::Element { .. }) => {
                     if let Some(child_box) =
-                        build_element_box(tree, styles, child, style.font_size_px)
+                        build_element_box(tree, styles, child, style.font_size_px, depth + 1)
                     {
                         raw_children.push(child_box);
                     }
@@ -338,7 +374,7 @@ impl LayoutBox {
             let mut inline_font = font_size;
             collect_inline_text(&self.children, &mut inline_text, &mut inline_font);
             if !inline_text.is_empty() {
-                let lines = wrap_text(
+                let mut lines = wrap_text(
                     &inline_text,
                     self.dimensions.content.x,
                     self.dimensions.content.y,
@@ -346,6 +382,19 @@ impl LayoutBox {
                     inline_font,
                     measurer,
                 );
+                let align = style
+                    .as_ref()
+                    .map_or(librecore_css::TextAlign::Left, |s| s.text_align);
+                if align != librecore_css::TextAlign::Left {
+                    for line in &mut lines {
+                        let free = (content_width - line.rect.width).max(0.0);
+                        line.rect.x += match align {
+                            librecore_css::TextAlign::Left => 0.0,
+                            librecore_css::TextAlign::Center => free * 0.5,
+                            librecore_css::TextAlign::Right => free,
+                        };
+                    }
+                }
                 let total_height: f64 = lines.iter().map(|line| line.rect.height).sum();
                 self.lines = lines;
                 self.dimensions.content.height = total_height;
@@ -540,5 +589,38 @@ mod tests {
             body_box.children[1].box_type,
             BoxType::BlockNode { .. }
         ));
+    }
+
+    #[test]
+    fn aligns_lines_according_to_text_align() {
+        let mut tree = DomTree::new();
+        let doc = tree.document_node();
+        let html = tree.create_element("html", vec![]).unwrap();
+        let body = tree.create_element("body", vec![]).unwrap();
+        let centered = tree
+            .create_element("p", vec![Attribute::new("class", "c")])
+            .unwrap();
+        let t1 = tree.create_text("hi").unwrap();
+        let right = tree
+            .create_element("p", vec![Attribute::new("class", "r")])
+            .unwrap();
+        let t2 = tree.create_text("hi").unwrap();
+
+        tree.append_child(doc, html).unwrap();
+        tree.append_child(html, body).unwrap();
+        tree.append_child(body, centered).unwrap();
+        tree.append_child(centered, t1).unwrap();
+        tree.append_child(body, right).unwrap();
+        tree.append_child(right, t2).unwrap();
+
+        let sheet = parse_stylesheet(".c { text-align: center; } .r { text-align: right; }");
+        let styles = compute_styles(&tree, &[sheet]);
+        let laid_out = layout_document(&tree, &styles, 100.0, &FixedCharMeasurer::default())
+            .expect("layout root exists");
+        let body_box = &laid_out.children[0];
+        let c_line = &body_box.children[0].lines[0];
+        let r_line = &body_box.children[1].lines[0];
+        assert!((c_line.rect.x - (100.0 - c_line.rect.width) * 0.5).abs() < 1e-6);
+        assert!((r_line.rect.x - (100.0 - r_line.rect.width)).abs() < 1e-6);
     }
 }
