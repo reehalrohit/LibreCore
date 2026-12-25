@@ -1,0 +1,17 @@
+[package]
+name = "librecore-render"
+description = "An experimental display list and software rasterizer foundation for LibreCore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+librecore-css = { path = "../librecore-css" }
+librecore-layout = { path = "../librecore-layout" }
+
+[dev-dependencies]
+librecore-dom = { path = "../librecore-dom" }
