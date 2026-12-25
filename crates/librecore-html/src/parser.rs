@@ -217,7 +217,7 @@ fn ascii_starts_with(value: &str, prefix: &str) -> bool {
 /// The deliberately supported tree-construction insertion modes.
 ///
 /// The table modes cover basic table sections, rows, cells, captions, column groups and foster
-/// parenting. Initial select modes are implemented; template, frameset, foreign-content and
+/// parenting. Initial select, template, and frameset modes are implemented; foreign-content and
 /// adoption-agency modes remain future work.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum InsertionMode {
@@ -234,6 +234,8 @@ enum InsertionMode {
     InColumnGroup,
     InSelect,
     InSelectInTable,
+    InTemplate,
+    InFrameset,
 }
 
 /// Builds an arena-backed DOM tree using a small, explicit insertion-mode state machine.
@@ -258,6 +260,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
     let mut document_prefix_children = 0usize;
     let mut seen_html_start_tag = false;
     let mut doctype_inserted = false;
+    let mut frameset_seen = false;
     let mut reached_eof = false;
 
     while index < tokens.len() && !reached_eof {
@@ -265,6 +268,99 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         let mut reprocess = false;
 
         match mode {
+            InsertionMode::InTemplate => match token {
+                Token::StartTag { name, attributes, .. }
+                    if matches!(
+                        name.as_str(),
+                        "caption" | "colgroup" | "tbody" | "thead" | "tfoot"
+                    ) =>
+                {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = match name.as_str() {
+                        "caption" => InsertionMode::InCaption,
+                        "colgroup" => InsertionMode::InColumnGroup,
+                        _ => InsertionMode::InTableBody,
+                    };
+                }
+                Token::StartTag { name, attributes, .. } if name == "tr" => {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InRow;
+                }
+                Token::StartTag { name, attributes, .. } if matches!(name.as_str(), "td" | "th") => {
+                    push_table_element(&mut tree, &mut open_elements, name, attributes)?;
+                    mode = InsertionMode::InCell;
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "template" => {
+                    let tpl = tree.create_element(name, dom_attributes(attributes))?;
+                    open_elements.push(tpl);
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } => {
+                    insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
+                }
+                Token::EndTag { name } if name == "template" => {
+                    if open_elements
+                        .iter()
+                        .any(|node| matches!(tree.local_name(*node), Ok("template")))
+                    {
+                        close_arena_element("template", &mut tree, document, &mut open_elements)?;
+                        mode = reset_insertion_mode(&tree, &open_elements)?;
+                    }
+                }
+                Token::EndTag { name } => {
+                    if find_element_in_table_scope(&tree, &open_elements, &[name])?.is_some() {
+                        close_arena_element(name, &mut tree, document, &mut open_elements)?;
+                    }
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::Text { data } => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Doctype { .. } => {}
+                Token::Eof => reached_eof = true,
+            },
+            InsertionMode::InFrameset => match token {
+                Token::Text { data } if data.chars().all(is_html_whitespace) => {
+                    append_arena_text(&mut tree, document, &open_elements, data)?;
+                }
+                Token::Comment { data } => {
+                    let comment = tree.create_comment(data.clone())?;
+                    append_arena_node(&mut tree, document, &open_elements, comment)?;
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "html" => {
+                    merge_dom_attributes(&mut tree, html, attributes)?;
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "frameset" => {
+                    let fs = tree.create_element("frameset", dom_attributes(attributes))?;
+                    open_elements.push(fs);
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "frame" => {
+                    let frame = tree.create_element("frame", dom_attributes(attributes))?;
+                    append_arena_node(&mut tree, document, &open_elements, frame)?;
+                }
+                Token::EndTag { name } if name == "frameset" => {
+                    if open_elements
+                        .iter()
+                        .any(|node| matches!(tree.local_name(*node), Ok("frameset")))
+                    {
+                        close_arena_element("frameset", &mut tree, document, &mut open_elements)?;
+                    }
+                }
+                Token::Eof => reached_eof = true,
+                _ => {}
+            },
             InsertionMode::InTableText => match token {
                 Token::Text { data } => {
                     pending_table_text.push_str(data);
@@ -962,6 +1058,13 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                 }
                 Token::StartTag {
                     name, attributes, ..
+                } if name == "template" => {
+                    let tpl = tree.create_element("template", dom_attributes(attributes))?;
+                    open_elements.push(tpl);
+                    mode = InsertionMode::InTemplate;
+                }
+                Token::StartTag {
+                    name, attributes, ..
                 } if is_head_element(name) => {
                     insert_body_element(&mut tree, document, &mut open_elements, name, attributes)?;
                 }
@@ -1050,6 +1153,14 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     body = Some(body_node);
                     mode = InsertionMode::InBody;
                 }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "frameset" => {
+                    let fs = tree.create_element("frameset", dom_attributes(attributes))?;
+                    open_elements = vec![html, fs];
+                    frameset_seen = true;
+                    mode = InsertionMode::InFrameset;
+                }
                 Token::Eof => {
                     ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
                     mode = InsertionMode::InBody;
@@ -1077,6 +1188,13 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
                     if let Some(body_node) = body {
                         merge_dom_attributes(&mut tree, body_node, attributes)?;
                     }
+                }
+                Token::StartTag {
+                    name, attributes, ..
+                } if name == "template" => {
+                    let tpl = tree.create_element("template", dom_attributes(attributes))?;
+                    open_elements.push(tpl);
+                    mode = InsertionMode::InTemplate;
                 }
                 Token::StartTag {
                     name, attributes, ..
@@ -1142,7 +1260,7 @@ pub fn parse_tokens_to_dom_tree(tokens: &[Token]) -> Result<DomTree, DomError> {
         if matches!(mode, InsertionMode::BeforeHead | InsertionMode::InHead) {
             close_arena_element("head", &mut tree, document, &mut open_elements)?;
         }
-        if body.is_none() {
+        if body.is_none() && !frameset_seen {
             ensure_body(&mut tree, html, &mut body, &mut open_elements)?;
         }
     }
@@ -1173,6 +1291,8 @@ fn reset_insertion_mode(
             } else {
                 InsertionMode::InTable
             }),
+            "template" => Some(InsertionMode::InTemplate),
+            "frameset" => Some(InsertionMode::InFrameset),
             "head" => Some(InsertionMode::InHead),
             "body" | "html" => Some(InsertionMode::InBody),
             _ => None,
@@ -1797,6 +1917,7 @@ fn is_void_element(name: &str) -> bool {
             | "br"
             | "col"
             | "embed"
+            | "frame"
             | "hr"
             | "img"
             | "input"
@@ -3067,5 +3188,50 @@ mod tests {
         let hr = element_named(select, "hr");
         assert_eq!(hr.get_attribute("id"), Ok(Some("sep")));
         assert_eq!(hr.get_attribute("class"), Ok(Some("line")));
+    }
+
+    #[test]
+    fn template_preserves_nested_and_table_content_inside_head_and_body() {
+        let doc = parse(
+            "<head><template id='t1'><div><span>inside</span></div></template></head><body><template id='t2'><tr><td>cell</td></tr></template><p>after</p></body>",
+        );
+        let html = &doc.children()[0];
+        let head = element_named(html, "head");
+        let t1 = element_named(head, "template");
+        assert_eq!(t1.get_attribute("id"), Ok(Some("t1")));
+        assert_eq!(
+            element_named(element_named(t1, "div"), "span").text_content(),
+            Some("inside".to_owned())
+        );
+
+        let body = body_element(&doc);
+        let t2 = element_named(body, "template");
+        assert_eq!(
+            element_named(element_named(t2, "tr"), "td").text_content(),
+            Some("cell".to_owned())
+        );
+        assert_eq!(
+            element_named(body, "p").text_content(),
+            Some("after".to_owned())
+        );
+    }
+
+    #[test]
+    fn frameset_replaces_body_and_contains_frame_elements() {
+        let doc = parse(
+            "<html><head><title>Frames</title></head><frameset><frame src='a.html'><frame src='b.html'></frameset></html>",
+        );
+        let html = &doc.children()[0];
+        assert!(html
+            .children()
+            .iter()
+            .all(|node| element_name(node) != Some("body")));
+        let frameset = element_named(html, "frameset");
+        assert_eq!(frameset.children().len(), 2);
+        assert_eq!(element_name(&frameset.children()[0]), Some("frame"));
+        assert_eq!(
+            frameset.children()[1].get_attribute("src"),
+            Ok(Some("b.html"))
+        );
     }
 }
