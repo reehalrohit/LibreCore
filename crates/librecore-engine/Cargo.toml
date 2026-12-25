@@ -1,0 +1,19 @@
+[package]
+name = "librecore-engine"
+description = "End-to-end experimental browser engine pipeline connecting HTML, DOM, CSS, layout, rendering, LibreJS, and origin state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+librecore-dom = { path = "../librecore-dom" }
+librecore-html = { path = "../librecore-html" }
+librecore-css = { path = "../librecore-css" }
+librecore-layout = { path = "../librecore-layout" }
+librecore-render = { path = "../librecore-render" }
+librecore-js = { path = "../librecore-js" }
+librecore-net = { path = "../librecore-net" }
