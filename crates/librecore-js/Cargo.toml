@@ -1,0 +1,10 @@
+[package]
+name = "librecore-js"
+description = "An experimental independent JavaScript engine (LibreJS) foundation for LibreCore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
