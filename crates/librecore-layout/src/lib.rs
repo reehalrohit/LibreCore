@@ -65,6 +65,15 @@ impl Dimensions {
     }
 }
 
+/// A single styled horizontal run within a wrapped `LineBox`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRun {
+    pub rect: Rect,
+    pub text: String,
+    pub color: librecore_css::Color,
+    pub font_size_px: f64,
+}
+
 /// Kind of box participating in the layout tree.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoxType {
@@ -79,6 +88,7 @@ pub enum BoxType {
     TextNode {
         node_id: NodeId,
         text: String,
+        color: librecore_css::Color,
         font_size_px: f64,
     },
     AnonymousBlock,
@@ -89,6 +99,7 @@ pub enum BoxType {
 pub struct LineBox {
     pub rect: Rect,
     pub text: String,
+    pub runs: Vec<TextRun>,
 }
 
 /// A node in the layout box tree.
@@ -215,6 +226,7 @@ fn build_element_box(
                                 box_type: BoxType::TextNode {
                                     node_id: child,
                                     text: data.clone(),
+                                    color: style.color,
                                     font_size_px: style.font_size_px,
                                 },
                                 dimensions: Dimensions::default(),
@@ -242,6 +254,7 @@ fn build_element_box(
                         box_type: BoxType::TextNode {
                             node_id: child,
                             text: data.clone(),
+                            color: style.color,
                             font_size_px: style.font_size_px,
                         },
                         dimensions: Dimensions::default(),
@@ -370,16 +383,14 @@ impl LayoutBox {
             }
             self.dimensions.content.height = cursor_y;
         } else {
-            let mut inline_text = String::new();
-            let mut inline_font = font_size;
-            collect_inline_text(&self.children, &mut inline_text, &mut inline_font);
-            if !inline_text.is_empty() {
-                let mut lines = wrap_text(
-                    &inline_text,
+            let mut styled_words = Vec::new();
+            collect_inline_runs(&self.children, &mut styled_words);
+            if !styled_words.is_empty() {
+                let mut lines = wrap_runs(
+                    &styled_words,
                     self.dimensions.content.x,
                     self.dimensions.content.y,
                     content_width,
-                    inline_font,
                     measurer,
                 );
                 let align = style
@@ -388,11 +399,15 @@ impl LayoutBox {
                 if align != librecore_css::TextAlign::Left {
                     for line in &mut lines {
                         let free = (content_width - line.rect.width).max(0.0);
-                        line.rect.x += match align {
+                        let delta = match align {
                             librecore_css::TextAlign::Left => 0.0,
                             librecore_css::TextAlign::Center => free * 0.5,
                             librecore_css::TextAlign::Right => free,
                         };
+                        line.rect.x += delta;
+                        for run in &mut line.runs {
+                            run.rect.x += delta;
+                        }
                     }
                 }
                 let total_height: f64 = lines.iter().map(|line| line.rect.height).sum();
@@ -429,79 +444,134 @@ fn resolve_edges(
     }
 }
 
-fn collect_inline_text(children: &[LayoutBox], out: &mut String, font_size: &mut f64) {
+struct StyledWord<'a> {
+    word: &'a str,
+    color: librecore_css::Color,
+    font_size_px: f64,
+}
+
+fn collect_inline_runs<'a>(children: &'a [LayoutBox], out: &mut Vec<StyledWord<'a>>) {
     for child in children {
         match &child.box_type {
             BoxType::TextNode {
-                text, font_size_px, ..
+                text,
+                color,
+                font_size_px,
+                ..
             } => {
-                *font_size = *font_size_px;
                 for word in text.split_ascii_whitespace() {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(word);
+                    out.push(StyledWord {
+                        word,
+                        color: *color,
+                        font_size_px: *font_size_px,
+                    });
                 }
             }
-            BoxType::InlineNode { style, .. } => {
-                *font_size = style.font_size_px;
-                collect_inline_text(&child.children, out, font_size);
+            BoxType::InlineNode { .. } => {
+                collect_inline_runs(&child.children, out);
             }
             _ => {}
         }
     }
 }
 
-fn wrap_text(
-    text: &str,
+fn wrap_runs(
+    words: &[StyledWord<'_>],
     start_x: f64,
     start_y: f64,
     max_width: f64,
-    font_size_px: f64,
     measurer: &dyn TextMeasurer,
 ) -> Vec<LineBox> {
-    let line_height = measurer.line_height(font_size_px);
     let mut lines = Vec::new();
-    let mut current = String::new();
+    let mut current_words: Vec<&StyledWord<'_>> = Vec::new();
+    let mut current_width = 0.0f64;
     let mut y = start_y;
 
-    for word in text.split_ascii_whitespace() {
-        let candidate = if current.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{current} {word}")
-        };
-        if !current.is_empty() && measurer.measure_width(&candidate, font_size_px) > max_width {
-            let width = measurer.measure_width(&current, font_size_px);
+    let flush_line =
+        |line_words: &mut Vec<&StyledWord<'_>>, y: &mut f64, lines: &mut Vec<LineBox>| {
+            if line_words.is_empty() {
+                return;
+            }
+            let line_height = line_words
+                .iter()
+                .map(|w| measurer.line_height(w.font_size_px))
+                .fold(0.0f64, f64::max);
+            let mut full_text = String::new();
+            let mut runs: Vec<TextRun> = Vec::new();
+            let mut cursor_x = start_x;
+
+            for (idx, w) in line_words.iter().enumerate() {
+                if idx > 0 {
+                    full_text.push(' ');
+                }
+                full_text.push_str(w.word);
+
+                let can_merge = runs.last().is_some_and(|r| {
+                    r.color == w.color && (r.font_size_px - w.font_size_px).abs() < 1e-6
+                });
+                if can_merge {
+                    if let Some(last) = runs.last_mut() {
+                        let space_w = measurer.measure_width(" ", w.font_size_px);
+                        let word_w = measurer.measure_width(w.word, w.font_size_px);
+                        last.text.push(' ');
+                        last.text.push_str(w.word);
+                        last.rect.width += space_w + word_w;
+                        cursor_x += space_w + word_w;
+                    }
+                } else {
+                    let leading_space = if idx > 0 {
+                        measurer.measure_width(" ", w.font_size_px)
+                    } else {
+                        0.0
+                    };
+                    cursor_x += leading_space;
+                    let word_w = measurer.measure_width(w.word, w.font_size_px);
+                    runs.push(TextRun {
+                        rect: Rect {
+                            x: cursor_x,
+                            y: *y,
+                            width: word_w,
+                            height: line_height,
+                        },
+                        text: w.word.to_owned(),
+                        color: w.color,
+                        font_size_px: w.font_size_px,
+                    });
+                    cursor_x += word_w;
+                }
+            }
+
             lines.push(LineBox {
                 rect: Rect {
                     x: start_x,
-                    y,
-                    width,
+                    y: *y,
+                    width: cursor_x - start_x,
                     height: line_height,
                 },
-                text: std::mem::take(&mut current),
+                text: full_text,
+                runs,
             });
-            y += line_height;
-            current.push_str(word);
+            *y += line_height;
+            line_words.clear();
+        };
+
+    for w in words {
+        let word_w = measurer.measure_width(w.word, w.font_size_px);
+        let space_w = if current_words.is_empty() {
+            0.0
         } else {
-            current = candidate;
+            measurer.measure_width(" ", w.font_size_px)
+        };
+        if !current_words.is_empty() && current_width + space_w + word_w > max_width {
+            flush_line(&mut current_words, &mut y, &mut lines);
+            current_width = word_w;
+            current_words.push(w);
+        } else {
+            current_width += space_w + word_w;
+            current_words.push(w);
         }
     }
-
-    if !current.is_empty() {
-        let width = measurer.measure_width(&current, font_size_px);
-        lines.push(LineBox {
-            rect: Rect {
-                x: start_x,
-                y,
-                width,
-                height: line_height,
-            },
-            text: current,
-        });
-    }
-
+    flush_line(&mut current_words, &mut y, &mut lines);
     lines
 }
 

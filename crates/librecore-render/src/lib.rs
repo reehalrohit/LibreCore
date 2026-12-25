@@ -83,12 +83,23 @@ fn render_box(
     };
 
     for line in &layout_box.lines {
-        commands.push(DisplayCommand::Text {
-            text: line.text.clone(),
-            color,
-            rect: line.rect,
-            font_size_px: font_size,
-        });
+        if line.runs.is_empty() {
+            commands.push(DisplayCommand::Text {
+                text: line.text.clone(),
+                color,
+                rect: line.rect,
+                font_size_px: font_size,
+            });
+        } else {
+            for run in &line.runs {
+                commands.push(DisplayCommand::Text {
+                    text: run.text.clone(),
+                    color: run.color,
+                    rect: run.rect,
+                    font_size_px: run.font_size_px,
+                });
+            }
+        }
     }
 
     for child in &layout_box.children {
@@ -418,6 +429,45 @@ mod tests {
                 b: 0,
                 a: 255
             })
+        );
+    }
+
+    #[test]
+    fn paints_distinct_inline_run_colors() {
+        let mut tree = DomTree::new();
+        let doc = tree.document_node();
+        let html = tree.create_element("html", vec![]).unwrap();
+        let body = tree.create_element("body", vec![]).unwrap();
+        let p = tree.create_element("p", vec![]).unwrap();
+        let black_text = tree.create_text("hi").unwrap();
+        let span = tree
+            .create_element("span", vec![Attribute::new("style", "color: #ff0000")])
+            .unwrap();
+        let red_text = tree.create_text("yo").unwrap();
+        tree.append_child(doc, html).unwrap();
+        tree.append_child(html, body).unwrap();
+        tree.append_child(body, p).unwrap();
+        tree.append_child(p, black_text).unwrap();
+        tree.append_child(p, span).unwrap();
+        tree.append_child(span, red_text).unwrap();
+
+        let styles = compute_styles(&tree, &[]);
+        let layout = layout_document(&tree, &styles, 200.0, &FixedCharMeasurer::default()).unwrap();
+        let display_list = build_display_list(&layout);
+
+        let mut fb = Framebuffer::new(120, 40, Color::WHITE);
+        fb.paint(&display_list, 0.0, 0.0);
+        let red = Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        };
+        let has_black = (0..120).any(|x| (0..40).any(|y| fb.pixel(x, y) == Some(Color::BLACK)));
+        let has_red = (0..120).any(|x| (0..40).any(|y| fb.pixel(x, y) == Some(red)));
+        assert!(
+            has_black && has_red,
+            "expected both black and red inline glyphs"
         );
     }
 }
