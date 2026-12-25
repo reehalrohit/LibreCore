@@ -29,10 +29,12 @@ The repository contains a zero-dependency Rust workspace with experimental found
 - `librecore-css`: CSS Syntax Level 3 tokenizer, selector parser/matcher (type/universal/class/ID/attribute selectors and combinators), specificity calculator, stylesheet/inline parser, and cascade/inheritance resolver.
 - `librecore-layout`: block/inline box tree construction, anonymous block wrapping, CSS box-model geometry, and line-wrapped text sizing via a pluggable `TextMeasurer`.
 - `librecore-render`: painter-order display list generation and a pure-Rust RGBA software framebuffer with clipping, alpha blending, and scroll offsets.
-- `librecore-js` (LibreJS): lexer, AST, recursive-descent parser, and bounded tree-walking interpreter with lexical scoping, closures, and step/call-depth limits.
+- `librecore-js` (LibreJS): lexer, AST, recursive-descent parser, and bounded tree-walking interpreter with lexical scoping, closures, objects, arrays, `for` loops, native host functions, and step/call-depth limits.
 - `librecore-net`: URL parser, same-origin security model, origin-isolated key/value storage, and scoped cookie jar (no network I/O or TLS library yet).
+- `librecore-engine`: end-to-end `BrowserSession` integrating HTML parsing, inline `<script>` execution with an origin-scoped DOM/`localStorage` bridge, `<style>` extraction and cascade, layout, software rendering, navigation history, bookmarks, and origin permissions.
+- `librecore-android` and `android/`: narrow, safe handle-based Rust session bridge and initial Kotlin `MainActivity` scaffold (JNI `cdylib` and ARM64 APK build pending Android SDK/NDK).
 
-It does not yet implement standards-complete HTML/CSS/ECMAScript conformance, real font shaping, GPU rendering, live HTTP/TLS networking, DOM bindings for LibreJS, browser process isolation, or the Android Kotlin application. It cannot currently browse ordinary websites. Feature claims are updated only after implementation and tests exist.
+It does not yet implement standards-complete HTML/CSS/ECMAScript conformance, real font shaping, GPU rendering, live HTTP/TLS networking, process isolation, or a built ARM64 Android APK. It cannot currently browse ordinary websites. Feature claims are updated only after implementation and tests exist.
 
 ## Architecture direction
 

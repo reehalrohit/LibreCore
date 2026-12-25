@@ -90,8 +90,8 @@ This roadmap describes intended milestones, not release-date commitments.
 ## Phase 4 — LibreJS
 
 - [x] Initial lexer and recursive-descent parser (`librecore-js`).
-- [x] AST and bounded tree-walking interpreter (lexical scoping, closures, step/depth budgets).
-- [ ] Full value/object model, prototypes, arrays, and standard built-ins.
+- [x] AST and bounded tree-walking interpreter (lexical scoping, closures, objects, arrays, `for` loops, native host functions, step/depth budgets).
+- [ ] Full value/object model, prototypes, and standard built-ins.
 - [ ] Garbage collection.
 - [ ] Bytecode compiler and virtual machine.
 - [ ] ECMAScript conformance test strategy.
@@ -101,17 +101,18 @@ This roadmap describes intended milestones, not release-date commitments.
 - [x] Initial URL parser and origin model (`librecore-net`).
 - [x] Initial origin-isolated storage and host/path/Secure/HttpOnly cookie jar.
 - [x] Initial HTTP request/response descriptor types.
+- [x] Initial end-to-end `BrowserSession` (`librecore-engine`) connecting HTML, CSS, layout, rendering, LibreJS DOM/`localStorage` bridge, history, bookmarks, and origin permissions.
 - [ ] Live HTTP/HTTPS request pipeline.
 - [ ] TLS and certificate validation via reviewed libraries.
-- [ ] DOM bindings for LibreJS and browser event loop.
+- [ ] Full DOM APIs and browser event loop.
 - [ ] Full security isolation and permission model.
 
 ## Phase 6 — Android browser
 
-- [ ] Kotlin Android application shell.
-- [ ] Rust engine integration through a narrow native boundary.
-- [ ] Navigation, tabs, history and bookmarks.
-- [ ] Downloads and permissions.
+- [x] Initial Kotlin Android application shell scaffold (`android/app/src/main/kotlin/org/librecore/browser/MainActivity.kt`).
+- [x] Safe Rust handle-based session bridge (`librecore-android`).
+- [x] In-engine navigation history, tabs (via handles), and bookmarks.
+- [ ] JNI `cdylib` shim, downloads UI, and permission prompts.
 - [ ] ARM64 packaging and device testing.
 
 ## Phase 7 — Compatibility and release readiness

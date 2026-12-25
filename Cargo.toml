@@ -8,6 +8,8 @@ members = [
     "crates/librecore-render",
     "crates/librecore-js",
     "crates/librecore-net",
+    "crates/librecore-engine",
+    "crates/librecore-android",
 ]
 
 [workspace.package]
