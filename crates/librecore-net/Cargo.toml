@@ -1,0 +1,10 @@
+[package]
+name = "librecore-net"
+description = "An experimental URL, origin-policy, cookie and storage isolation foundation for LibreCore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

@@ -72,37 +72,39 @@ This roadmap describes intended milestones, not release-date commitments.
 
 ## Phase 2 — CSS and layout
 
-- [ ] CSS tokenizer and parser.
-- [ ] Selectors and specificity.
-- [ ] Cascade and computed values.
-- [ ] Block and inline formatting foundations.
-- [ ] Basic text measurement and line layout.
+- [x] Initial CSS Syntax Level 3 tokenizer and stylesheet/inline parser (`librecore-css`).
+- [x] Initial selectors (type, universal, class, ID, attribute, combinators) and specificity calculation.
+- [x] Initial cascade, `!important`, inline styles, inheritance, and computed values.
+- [x] Initial block and inline box tree with anonymous block wrapping and box-model geometry (`librecore-layout`).
+- [x] Basic pluggable text measurement trait and word-wrapping line layout.
+- [ ] Full CSS/layout conformance (flexbox, grid, inline shaping, floats, positioning, shorthands).
 
 ## Phase 3 — Rendering
 
-- [ ] Display list representation.
-- [ ] Text, backgrounds, borders and images.
-- [ ] Scrolling and clipping.
-- [ ] Platform graphics backend.
-- [ ] Screenshot-based regression tests.
+- [x] Initial display list representation (`librecore-render`).
+- [x] Software framebuffer painting for solid backgrounds, borders, and placeholder text glyphs.
+- [x] Clipping and scroll offsets.
+- [x] Deterministic RGBA pixel assertions in unit tests.
+- [ ] Real font shaping/rasterization, images, and platform GPU graphics backend.
 
 ## Phase 4 — LibreJS
 
-- [ ] Lexer and parser.
-- [ ] Syntax tree and interpreter.
-- [ ] Value and object model.
+- [x] Initial lexer and recursive-descent parser (`librecore-js`).
+- [x] AST and bounded tree-walking interpreter (lexical scoping, closures, step/depth budgets).
+- [ ] Full value/object model, prototypes, arrays, and standard built-ins.
 - [ ] Garbage collection.
-- [ ] Bytecode and virtual machine.
+- [ ] Bytecode compiler and virtual machine.
 - [ ] ECMAScript conformance test strategy.
 
 ## Phase 5 — Browser platform
 
-- [ ] HTTP and HTTPS request pipeline.
+- [x] Initial URL parser and origin model (`librecore-net`).
+- [x] Initial origin-isolated storage and host/path/Secure/HttpOnly cookie jar.
+- [x] Initial HTTP request/response descriptor types.
+- [ ] Live HTTP/HTTPS request pipeline.
 - [ ] TLS and certificate validation via reviewed libraries.
-- [ ] URL parsing and origin model.
-- [ ] Cookies, cache and storage.
-- [ ] DOM APIs and browser event loop.
-- [ ] Security isolation and permission model.
+- [ ] DOM bindings for LibreJS and browser event loop.
+- [ ] Full security isolation and permission model.
 
 ## Phase 6 — Android browser
 

@@ -22,9 +22,17 @@ Our goal is to build browser technology from the ground up, beginning with a sma
 
 **Early foundation / experimental — not a usable web browser.**
 
-The repository contains a Rust workspace, a generational arena-backed DOM with parent/child relationships and consistency checks, a state-dispatched HTML tokenizer, and a single experimental arena-backed tree builder. The older owned-node parser APIs remain as compatibility snapshots. Unit tests and continuous-integration checks cover the implemented foundation. The tokenizer decodes the pinned 2,231-entry W3C named character-reference table alongside a numeric character-reference subset, and implements bounded special-text states for RCDATA, RAWTEXT, Script Data (including escape and double-escape substates), and Plaintext elements. Neither the tokenizer nor the tree builder is yet a complete WHATWG-conforming HTML implementation.
+The repository contains a zero-dependency Rust workspace with experimental foundations across Phases 1–5:
 
-It does not yet implement standards-compliant HTML parsing, CSS, layout, painting, JavaScript execution, web networking, browser security isolation or an Android application. It cannot currently browse ordinary websites. Feature claims will be updated only after implementation and tests exist.
+- `librecore-dom`: generational arena-backed DOM with parent/child relationships, invariant validation, and owned-node compatibility snapshots.
+- `librecore-html`: state-dispatched HTML tokenizer (2,231-entry W3C named-reference table, numeric references, RCDATA/RAWTEXT/Script Data/Plaintext states) and experimental arena-backed tree builder.
+- `librecore-css`: CSS Syntax Level 3 tokenizer, selector parser/matcher (type/universal/class/ID/attribute selectors and combinators), specificity calculator, stylesheet/inline parser, and cascade/inheritance resolver.
+- `librecore-layout`: block/inline box tree construction, anonymous block wrapping, CSS box-model geometry, and line-wrapped text sizing via a pluggable `TextMeasurer`.
+- `librecore-render`: painter-order display list generation and a pure-Rust RGBA software framebuffer with clipping, alpha blending, and scroll offsets.
+- `librecore-js` (LibreJS): lexer, AST, recursive-descent parser, and bounded tree-walking interpreter with lexical scoping, closures, and step/call-depth limits.
+- `librecore-net`: URL parser, same-origin security model, origin-isolated key/value storage, and scoped cookie jar (no network I/O or TLS library yet).
+
+It does not yet implement standards-complete HTML/CSS/ECMAScript conformance, real font shaping, GPU rendering, live HTTP/TLS networking, DOM bindings for LibreJS, browser process isolation, or the Android Kotlin application. It cannot currently browse ordinary websites. Feature claims are updated only after implementation and tests exist.
 
 ## Architecture direction
 
